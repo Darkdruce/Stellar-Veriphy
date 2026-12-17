@@ -25,6 +25,10 @@ This document provides complete guidelines and standards for contributing to the
 9. [Issue Labeling Guide](#issue-labeling-guide)
 10. [Project Structure](#project-structure)
 11. [Getting Help](#getting-help)
+    - [Troubleshooting](#troubleshooting)
+    - [Browser & Assistive Technology Support](#browser--assistive-technology-support)
+    - [API Error Examples](#api-error-examples)
+    - [Architecture Decisions](#architecture-decisions)
 12. [License](#license)
 
 ---
@@ -99,7 +103,7 @@ Open a new issue using the **Feature Request** template including:
 
 ## Development Setup
 
-Start with the [onboarding guide](docs/onboarding.md) for the shortest setup path and [common contributor tasks](docs/contributor-tasks.md) for testing, triage, and release validation. Install only tools for the area you change: Git/editor for docs, Node.js 20+ and pnpm **10.18.2** for TypeScript, Rust/Stellar tools for contracts, and MongoDB for the backend. Freighter is needed for real wallet flows.
+Start with the [onboarding guide](docs/onboarding.md) for the shortest setup path and [common contributor tasks](docs/contributor-tasks.md) for testing, triage, and release validation. If a step fails, consult the [contributor troubleshooting index](docs/troubleshooting-index.md) for setup, test, build, and deployment fixes. Install only tools for the area you change: Git/editor for docs, Node.js 20+ and pnpm **10.18.2** for TypeScript, Rust/Stellar tools for contracts, and MongoDB for the backend. Freighter is needed for real wallet flows.
 
 ### Prerequisites
 
@@ -340,6 +344,9 @@ Before opening your pull request, verify:
 - [ ] No `console.log` or temporary debug code left behind
 - [ ] Documentation updated where relevant
 - [ ] For frontend UI changes, review the [Accessibility Review Checklist](./docs/testing/accessibility-review-checklist.md) and note any follow-up items
+- [ ] For frontend UI changes, confirm the affected workflows are covered by the [browser and assistive technology support matrix](./docs/testing/browser-matrix.md) and note any platform-specific failures reported there
+- [ ] For API changes, verify error responses match the [API error response examples](./docs/api/validation.md)
+- [ ] For architectural changes, follow the [ADR template](./docs/adr/template.md) and the [completed ADR example](./docs/adr/example.md)
 - [ ] Branch is rebased or merged with latest `main`
 
 ### 4. Submitting the PR
@@ -482,6 +489,23 @@ Stellar-Veriphy/
 - **Service incidents**: Follow the [incident communication runbook](./docs/operations/incident-communication.md) for status updates and escalation.
 
 - **Documentation**: Explore guides in the [`docs/`](./docs/) directory.
+
+### Troubleshooting
+
+- **Contributor troubleshooting index**: [docs/troubleshooting-index.md](./docs/troubleshooting-index.md) links common setup, test, build, and deployment problems to actionable solutions.
+
+### Browser & Assistive Technology Support
+
+- **Browser matrix coverage report**: [docs/testing/browser-matrix.md](./docs/testing/browser-matrix.md) documents supported browser and assistive technology combinations for critical workflows, lists supported versions and exceptions, and identifies platform-specific failures from automated runs.
+
+### API Error Examples
+
+- **API error response examples**: [docs/api/validation.md](./docs/api/validation.md) shows realistic success, validation, authorization, and retry responses with both machine-readable fields and human-readable text.
+
+### Architecture Decisions
+
+- **ADR template**: [docs/adr/template.md](./docs/adr/template.md) is the starting point for new architecture decision records.
+- **ADR example**: [docs/adr/example.md](./docs/adr/example.md) is a complete example showing how to document context, alternatives, trade-offs, and rollout implications.
 - **Discussions & Issues**: Check [GitHub Issues](https://github.com/Stellar-Veriphy/Stellar-Veriphy/issues) for ongoing discussions.
 - **Maintainers**: Tag `@Stellar-Veriphy/maintainers` in issues or PR comments when you need assistance.
 

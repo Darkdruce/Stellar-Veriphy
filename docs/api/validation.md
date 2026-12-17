@@ -76,3 +76,153 @@ if ("response" in parsed) return parsed.response;
 ```
 
 Do not write new regexes for wallet addresses or hashes. A regex such as `/^G[A-Z2-7]{55}$/` accepts addresses with a typo, because it skips the checksum.
+
+## Example responses
+
+The examples below use placeholder values only. Addresses, hashes, tokens and URLs are sanitized; never paste real keys, credentials or production URLs into documentation or tests.
+
+### Success
+
+A validated request returns the normalized input alongside the resource. Machine-readable fields (`status`, `data`) are stable; `message` is safe to show to a user.
+
+```json
+{
+  "status": "ok",
+  "message": "Verification created.",
+  "data": {
+    "id": "ver_0000000000000000",
+    "owner": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+    "contentHash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "note": "Example note",
+    "createdAt": "2025-01-01T00:00:00.000Z"
+  }
+}
+```
+
+### Validation errors
+
+Routes using the `{ status }` envelope return **422** with a human-readable `message` and a machine-readable `errors` list. Each error carries `field`, `message` and an optional `hint`.
+
+```json
+{
+  "status": "validation_error",
+  "message": "The request is invalid. See `errors` for details.",
+  "errors": [
+    {
+      "field": "owner",
+      "message": "The key checksum is invalid.",
+      "hint": "The address may contain a typo. Copy it again from your wallet."
+    },
+    {
+      "field": "contentHash",
+      "message": "Hash is empty."
+    },
+    {
+      "field": "note",
+      "message": "Must be at most 500 characters."
+    }
+  ]
+}
+```
+
+Older routes using the `{ success }` envelope return **400**. The `error` string is a human-readable summary; `errors` keeps the same machine-readable shape.
+
+```json
+{
+  "success": false,
+  "error": "contentHash: Hash is empty.",
+  "errors": [
+    { "field": "contentHash", "message": "Hash is empty." }
+  ]
+}
+```
+
+Unknown fields are reported the same way, so clients can surface them without parsing the summary text:
+
+```json
+{
+  "status": "validation_error",
+  "message": "The request is invalid. See `errors` for details.",
+  "errors": [
+    { "field": "extraField", "message": "Unknown field." }
+  ]
+}
+```
+
+### Authorization errors
+
+Missing or invalid credentials return **401**. The client should not retry until it has a new credential.
+
+```json
+{
+  "status": "unauthorized",
+  "code": "UNAUTHORIZED",
+  "message": "Authentication is required.",
+  "retryable": false
+}
+```
+
+Authenticated callers without permission for the resource return **403**. The response never reveals whether the resource exists.
+
+```json
+{
+  "status": "forbidden",
+  "code": "FORBIDDEN",
+  "message": "You do not have permission to access this resource.",
+  "retryable": false
+}
+```
+
+### Retryable errors
+
+Provider and transient failures return a machine-readable `retryable` flag, a `code` and, when known, a `Retry-After` header in seconds. Clients should honor `Retry-After` and use bounded retries with backoff; retries are capped so a persistent failure surfaces instead of looping.
+
+```http
+HTTP/1.1 503 Service Unavailable
+Content-Type: application/json
+Retry-After: 5
+
+{
+  "status": "provider_unavailable",
+  "code": "PROVIDER_UNAVAILABLE",
+  "message": "The verification provider is temporarily unavailable. Please try again shortly.",
+  "retryable": true,
+  "retryAfterSeconds": 5
+}
+```
+
+A rate-limited response uses the same shape with **429**:
+
+```http
+HTTP/1.1 429 Too Many Requests
+Content-Type: application/json
+Retry-After: 30
+
+{
+  "status": "rate_limited",
+  "code": "RATE_LIMITED",
+  "message": "Too many requests. Please slow down and try again.",
+  "retryable": true,
+  "retryAfterSeconds": 30
+}
+```
+
+When retries are exhausted, the final response is non-retryable so clients stop:
+
+```json
+{
+  "status": "provider_unavailable",
+  "code": "PROVIDER_UNAVAILABLE",
+  "message": "The verification provider is temporarily unavailable. Please try again shortly.",
+  "retryable": false,
+  "attempts": 3
+}
+```
+
+Client guidance:
+
+- Retry only when `retryable` is `true` and the status is **429**, **502**, **503** or **504**.
+- Wait at least `Retry-After` (or `retryAfterSeconds`) before the next attempt.
+- Cap attempts (for example, 3) and back off exponentially between them.
+- Never retry **400**, **401**, **403** or **422** responses unchanged.
+- Log `code` and `status` for diagnostics; do not log request bodies, tokens or full addresses.

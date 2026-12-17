@@ -1,6 +1,8 @@
 # Troubleshooting Guide
 
-This guide covers common local setup and environment issues. For each problem you'll find the symptom and a concise, action-oriented fix. If your issue isn't listed here, check `DEVELOPMENT_WORKFLOW.md` or open an issue.
+This guide covers common local setup and environment issues. For each problem you'll find the symptom and a concise, action-oriented fix.
+
+> **Looking for something else?** Start with the [Troubleshooting Index](./troubleshooting-index.md), which links to current setup, test, build, and deployment guides. If your issue isn't listed there, check `DEVELOPMENT_WORKFLOW.md` or open an issue.
 
 Before diving in, make sure you've run the initial setup:
 
@@ -8,21 +10,23 @@ Before diving in, make sure you've run the initial setup:
 ./scripts/setup.sh
 ```
 
+> **Note (outdated instructions):** Older revisions of this guide referenced `npm install`, `package-lock.json`, and a root `.env.example`. This repository now uses **pnpm 10.18.2** (see `package.json` `packageManager` / `engines`) and the frontend example env file lives at `frontend/.env.local.example`. The sections below have been updated accordingly.
+
 ---
 
 ## Dependency install issues
 
-**Symptom:** `npm install` (or the install step in `scripts/setup.sh`) fails with `EACCES`, `ENOENT`, or peer-dependency errors.
+**Symptom:** `pnpm install` (or the install step in `scripts/setup.sh`) fails with `EACCES`, `ENOENT`, or peer-dependency errors.
 
 **Fix:**
-- Ensure you're on the Node version pinned in `.nvmrc` / `package.json` (`engines`). Run `nvm use` if you use nvm.
+- Ensure you're on the Node version pinned in `.nvmrc` / `package.json` (`engines`) and on **pnpm 10.18.2** (`corepack enable && corepack prepare pnpm@10.18.2 --activate`). Run `nvm use` if you use nvm.
 - Delete stale artifacts and reinstall:
   ```bash
-  rm -rf node_modules package-lock.json
+  rm -rf node_modules pnpm-lock.yaml
   ./scripts/setup.sh
   ```
-- If you hit `EACCES` on a global install, avoid `sudo`; fix npm's prefix or use a version manager instead.
-- For peer-dependency conflicts, confirm you haven't mixed package managers (use the one the repo locks with — see the lockfile present).
+- If you hit `EACCES` on a global install, avoid `sudo`; fix pnpm's store/prefix or use a version manager instead.
+- For peer-dependency conflicts, confirm you haven't mixed package managers — this repo locks with `pnpm-lock.yaml`; remove any stray `package-lock.json` or `yarn.lock` before reinstalling.
 
 ---
 
@@ -31,11 +35,12 @@ Before diving in, make sure you've run the initial setup:
 **Symptom:** The app starts but crashes with missing config, or behaves differently than expected. Errors like `Missing required env var` or unexpected defaults.
 
 **Fix:**
-- Copy the example env file and fill in values:
+- Copy the example env files and fill in values (backend at the repo root, frontend under `frontend/`):
   ```bash
   cp .env.example .env
+  cp frontend/.env.local.example frontend/.env.local
   ```
-- Detect drift between your local `.env` and the expected schema:
+- Detect drift between your local env files and the expected schema:
   ```bash
   node scripts/env-drift.mjs
   ```
@@ -101,6 +106,7 @@ Before diving in, make sure you've run the initial setup:
 
 ## Still stuck?
 
+- Browse the [Troubleshooting Index](./troubleshooting-index.md) for setup, test, build, and deployment guides.
 - Re-run the full setup from a clean state: `./scripts/setup.sh`.
 - Reset the database: `./scripts/reset-db.sh`.
 - Validate your environment: `node scripts/env-drift.mjs`.
