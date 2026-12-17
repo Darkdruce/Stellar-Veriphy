@@ -4,6 +4,11 @@ import type { VerificationRecord } from "@stellarveriphy/shared/types";
  * Demo records used until the records API (GET /api/verify/...) is available.
  * They cover the range of states the UI must handle: rich metadata, minimal
  * metadata, and a verification that failed.
+ *
+ * PRIVACY NOTE: All values below are synthetic test fixtures. Names, locations,
+ * hashes, addresses and identifiers are fabricated placeholders and do not
+ * correspond to any real person, device, or credential. Do not replace them
+ * with real user data.
  */
 export const SAMPLE_RECORDS: VerificationRecord[] = [
   {
@@ -16,10 +21,10 @@ export const SAMPLE_RECORDS: VerificationRecord[] = [
       creator: "GBZX4TQK7ZJ6QH2VJ3NCW5X4ULFYB7Z6D2MRXK3QW5PEVJ7TL4Y2ANHC",
       timestamp: "2026-09-12T05:42:10Z",
       metadata: {
-        device: "Fujifilm X-T5",
-        location: "53.3438, -6.2546",
+        device: "Synthetic Camera Model X",
+        location: "0.0000, 0.0000",
         aiModel: "None",
-        lens: "XF 16-55mm f/2.8",
+        lens: "Synthetic Lens 16-55mm f/2.8",
         exposure: "1/250s, f/8, ISO 200",
         editingSoftware: "None (straight out of camera)",
         licence: "CC BY 4.0",
@@ -62,7 +67,7 @@ export const SAMPLE_RECORDS: VerificationRecord[] = [
     },
     cert: {
       id: "1048811",
-      storageRef: "mongodb://records/66f0c1a2b3d4e5f601234567",
+      storageRef: "synthetic://records/000000000000000000000000",
       manifestHash: "5d41402abc4b2a76b9719d911017c592ae2f5c8d1e3b7a9c0f4d6e8b2a1c3e5f",
       attestationHash: "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
       creator: "GDQP2KM4YLRZ7X5TBNWUH3E6JCV4AQ8FSDG2PKZ7LMXR5TYWN3BCHE6J",
@@ -91,7 +96,7 @@ export const SAMPLE_RECORDS: VerificationRecord[] = [
       contentHash: "sha256:8b1a9953c4611296a827abf8c47804d7e6c49c6b8f1a3d5e7c9b2a4f6d8e0c1a",
       creator: "GCLW7RTX3HNB5QZ2MKVJ4PYE6DU8AFSG3KXT5WNRZ7LQ2YBCM4HEV6PJ",
       timestamp: "2026-09-21T09:05:12Z",
-      metadata: { device: "Unknown smartphone" },
+      metadata: { device: "Synthetic Smartphone" },
     },
     evidence: {
       enclave: "AWS Nitro Enclave",
@@ -117,7 +122,10 @@ export const SAMPLE_RECORDS: VerificationRecord[] = [
   },
 ];
 
-/** Record featured on the homepage as an example certificate. */
+/**
+ * Record featured on the homepage as an example certificate.
+ * All sample records are synthetic fixtures (see privacy note above).
+ */
 export const FEATURED_SAMPLE_ID = SAMPLE_RECORDS[0].id;
 
 export function getRecord(id: string): VerificationRecord | undefined {

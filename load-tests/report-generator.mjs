@@ -30,6 +30,12 @@ const rows = [
     .filter((name) => name.startsWith("http_req_duration{name:") || name.startsWith("upload_"))
     .sort()
     .map((name) => [name, metrics[name]]),
+  // Verification burst scenario (load-tests/verification-burst-load.js): latency, throughput,
+  // error rate, queue depth, and provider saturation/capacity metrics.
+  ...Object.keys(metrics)
+    .filter((name) => name.startsWith("burst_") || name.startsWith("http_req_duration{name:burst"))
+    .sort()
+    .map((name) => [name, metrics[name]]),
 ];
 
 const renderMetric = (metricName, metric) => {
@@ -69,6 +75,19 @@ const html = `<!doctype html>
     <h1>${title}</h1>
     <div class="meta">
       <strong>Summary:</strong> Generated from a k6 run for the StellarVeriphy load suite.
+    </div>
+    <div class="meta">
+      <strong>Verification burst scenario:</strong> Models sudden verification demand using
+      <code>load-tests/verification-burst-load.js</code>. Parameters: <code>BURST_VUS</code> (concurrent
+      virtual users), <code>BURST_RAMP_SECONDS</code> (ramp-up duration), <code>BURST_HOLD_SECONDS</code>
+      (sustained burst duration), <code>BURST_RAMP_DOWN_SECONDS</code> (ramp-down duration), and
+      <code>BURST_VERIFICATIONS_PER_VU</code> (verifications issued per VU). Reported metrics include
+      latency percentiles (p50/p95/p99), throughput, error rate, queue depth, and provider
+      saturation/capacity.
+    </div>
+    <div class="meta">
+      <strong>Isolation guarantee:</strong> Burst traffic uses synthetic IDs and targets a test-only
+      endpoint, so it cannot affect real provenance state.
     </div>
     <table>
       <thead>

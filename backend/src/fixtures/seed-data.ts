@@ -12,6 +12,11 @@ import { encodeEd25519PublicKey } from "./strkey.js";
  *
  * Every document carries `isFixture: true`. The seed script deletes only documents with that flag
  * before inserting, so re-seeding never touches real records.
+ *
+ * Privacy guarantee (#992): all fixture data is synthetic. Accounts are derived from fixed labels
+ * and only ever encoded as public StrKeys (`G...`); no secret key (`S...`) material is generated or
+ * stored. Names, ids, hashes and metadata are deterministic placeholders prefixed `fixture-` and
+ * must never be replaced with real personal data, emails, tokens or credentials.
  */
 
 export const FIXTURE_FLAG = "isFixture" as const;
@@ -28,8 +33,11 @@ export interface SeedFixtures {
 const HOUR_MS = 3_600_000;
 const MINUTE_MS = 60_000;
 
-/** Fixed labels give fixed accounts. Four creators is enough to show per-user listings. */
-const CREATOR_LABELS = ["alice", "bruno", "chidi", "dana"] as const;
+/**
+ * Fixed synthetic labels give fixed accounts. Four creators is enough to show per-user listings.
+ * These are placeholders only — never substitute real names or identifiers here.
+ */
+const CREATOR_LABELS = ["fixture-creator-1", "fixture-creator-2", "fixture-creator-3", "fixture-creator-4"] as const;
 
 /** Verification states to cover, in order. Each appears several times across the fixtures. */
 const VERIFICATION_CYCLE: VerificationStatus[] = ["certified", "pending", "processing", "failed"];
@@ -39,6 +47,10 @@ function digest(label: string): string {
   return createHash("sha256").update(`fixture:${label}`).digest("hex");
 }
 
+/**
+ * Derives a synthetic public account from a fixed label. Only the public StrKey (`G...`) is
+ * produced; the underlying bytes are a hash of the label, never a real or usable secret key.
+ */
 function accountFor(label: string): string {
   const key = createHash("sha256").update(`fixture-account:${label}`).digest();
   return encodeEd25519PublicKey(new Uint8Array(key));
@@ -63,15 +75,15 @@ export function buildSeedFixtures(now: Date): SeedFixtures {
     verifications.push(
       fixture<VerificationDoc>({
         jobId: `fixture-job-${i}`,
-        contentHash: digest(`content-${i}`),
-        manifestHash: digest(`manifest-${i}`),
+        contentHash: digest(`fixture-content-${i}`),
+        manifestHash: digest(`fixture-manifest-${i}`),
         creator: creators[i % creators.length] as string,
         storageRef: `fixture://storage/${i}`,
         status,
         createdAt,
         updatedAt: completedAt ?? new Date(createdAt.getTime() + 5 * MINUTE_MS),
-        ...(status === "certified" && { certId: `fixture-cert-${i}`, txHash: digest(`tx-${i}`) }),
-        ...(status === "failed" && { error: "Fixture: manifest validation failed", txHash: digest(`tx-${i}`) }),
+        ...(status === "certified" && { certId: `fixture-cert-${i}`, txHash: digest(`fixture-tx-${i}`) }),
+        ...(status === "failed" && { error: "Fixture: manifest validation failed", txHash: digest(`fixture-tx-${i}`) }),
         ...(completedAt && { completedAt }),
       }),
     );
@@ -115,7 +127,7 @@ export function buildSeedFixtures(now: Date): SeedFixtures {
             workerId: "fixture-worker",
             durationMs: 1200,
             code: "FIXTURE_ERROR",
-            message: "Fixture: retries exhausted",
+            message: "Fixture: retries exhausted (synthetic)",
           }
         : undefined;
     return fixture<JobDoc>({
