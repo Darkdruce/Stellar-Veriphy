@@ -67,6 +67,7 @@ export interface DegradedModeState {
 export class ProviderDegradationTracker {
   private lastState: DegradedModeState;
   private timer?: NodeJS.Timeout;
+  private readonly injectedFailures = new Set<OptionalProvider>();
 
   constructor(
     private readonly health: HealthMonitor,
@@ -83,6 +84,33 @@ export class ProviderDegradationTracker {
 
   stop(): void {
     clearInterval(this.timer);
+  }
+
+  /**
+   * Injects a failure for an optional provider (chaos testing). Scoped to this
+   * tracker instance and reversible via `clearInjectedFailure` / `clearAllInjectedFailures`.
+   * Required providers cannot be injected here.
+   */
+  injectFailure(provider: OptionalProvider): void {
+    this.injectedFailures.add(provider);
+    this.lastState = this.evaluate();
+  }
+
+  /** Reverses a previously injected failure for an optional provider. */
+  clearInjectedFailure(provider: OptionalProvider): void {
+    this.injectedFailures.delete(provider);
+    this.lastState = this.evaluate();
+  }
+
+  /** Reverses all injected failures. Safe to call in teardown. */
+  clearAllInjectedFailures(): void {
+    this.injectedFailures.clear();
+    this.lastState = this.evaluate();
+  }
+
+  /** Returns the currently injected optional-provider failures. */
+  injected(): OptionalProvider[] {
+    return [...this.injectedFailures];
   }
 
   /** Returns the last evaluated degradation state without re-querying health. */
@@ -153,7 +181,7 @@ export class ProviderDegradationTracker {
 
     const providers: ProviderAvailability[] = OPTIONAL_PROVIDERS.map((name) => {
       const dep: DependencyStatus | undefined = snapshot.dependencies.find((d) => d.name === name);
-      const status = dep?.status ?? "unknown";
+      const status = this.injectedFailures.has(name) ? "down" : dep?.status ?? "unknown";
       // Attestation is only allowed when the provider is confirmed `up`.
       // `degraded` means partial functionality — not safe for attestation.
       const available = status === "up";
@@ -162,7 +190,9 @@ export class ProviderDegradationTracker {
         available,
         status,
         attestationAllowed: available,
-        message: dep?.message ?? (available ? undefined : DEGRADED_MODE_DESCRIPTIONS[name].unavailable),
+        message: this.injectedFailures.has(name)
+          ? DEGRADED_MODE_DESCRIPTIONS[name].unavailable
+          : dep?.message ?? (available ? undefined : DEGRADED_MODE_DESCRIPTIONS[name].unavailable),
       };
     });
 

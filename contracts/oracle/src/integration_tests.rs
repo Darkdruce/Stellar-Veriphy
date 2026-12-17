@@ -316,4 +316,89 @@ mod oracle_integration_tests {
             previous = id;
         }
     }
+
+    // -----------------------------------------------------------------------
+    // Chaos test — optional provider failure (#991)
+    // -----------------------------------------------------------------------
+
+    /// Simulates an optional provider (e.g. TEE oracle / enrichment provider)
+    /// being unavailable, verifies that core required checks remain accurate,
+    /// and validates recovery once the provider is restored.
+    ///
+    /// Failure injection is explicitly scoped to this test's isolated `Env`
+    /// and is fully reversible: the provider is removed during the outage and
+    /// re-registered during teardown.
+    #[test]
+    fn test_chaos_optional_provider_failure_degrades_gracefully() {
+        let env = make_env();
+        env.mock_all_auths();
+        let (oracle_id, _, _) = setup(&env);
+        let client = OracleContractClient::new(&env, &oracle_id);
+
+        // Required provider (core path) and optional provider (enrichment).
+        let required_provider = Address::generate(&env);
+        let optional_provider = Address::generate(&env);
+        let requester = Address::generate(&env);
+
+        // Baseline: both providers registered.
+        client.add_provider(&required_provider);
+        client.add_provider(&optional_provider);
+        assert!(client.is_provider(&required_provider));
+        assert!(client.is_provider(&optional_provider));
+
+        // --- Inject failure: optional provider goes down (scoped to this env) ---
+        client.remove_provider(&optional_provider);
+        assert!(
+            !client.is_provider(&optional_provider),
+            "optional provider should be unavailable during injected outage"
+        );
+
+        // Core required checks must remain accurate while optional provider is down.
+        assert!(
+            client.is_provider(&required_provider),
+            "required provider must remain registered during optional outage"
+        );
+
+        // Core request submission still succeeds (graceful degradation).
+        let id_during_outage = client.submit_request(
+            &bytes(&env, b"storage"),
+            &bytes(&env, b"manifest"),
+            &requester,
+            &Priority::Normal,
+        );
+        assert!(id_during_outage > 0);
+        let req = client
+            .get_request(&id_during_outage)
+            .expect("request must exist during optional provider outage");
+        assert_eq!(req.state, RequestState::Pending);
+
+        // --- Recovery: restore the optional provider (reversible injection) ---
+        client.add_provider(&optional_provider);
+        assert!(
+            client.is_provider(&optional_provider),
+            "optional provider should be restored after recovery"
+        );
+
+        // Verification/recovery path succeeds again after restoration.
+        let id_after_recovery = client.submit_request(
+            &bytes(&env, b"storage"),
+            &bytes(&env, b"manifest"),
+            &requester,
+            &Priority::Normal,
+        );
+        assert!(
+            id_after_recovery > id_during_outage,
+            "request ids must keep increasing after recovery"
+        );
+        let recovered = client
+            .get_request(&id_after_recovery)
+            .expect("request must exist after recovery");
+        assert_eq!(recovered.state, RequestState::Pending);
+
+        // Teardown: leave the isolated env in a clean, consistent state.
+        client.remove_provider(&optional_provider);
+        client.remove_provider(&required_provider);
+        assert!(!client.is_provider(&optional_provider));
+        assert!(!client.is_provider(&required_provider));
+    }
 }
