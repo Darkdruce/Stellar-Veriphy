@@ -21,7 +21,11 @@ export default defineConfig({
   timeout: 180_000,
   retries: process.env.CI ? 2 : 0,
   workers: process.env.CI ? 1 : 4,
-  reporter: [["html", { outputFolder: "playwright-report", open: "never" }], ["list"]],
+  reporter: [
+    ["html", { outputFolder: "playwright-report", open: "never" }],
+    ["json", { outputFile: "playwright-report/results.json" }],
+    ["list"],
+  ],
 
   use: {
     baseURL,
@@ -39,54 +43,64 @@ export default defineConfig({
     {
       name: "web-vitals",
       testMatch: /web-vitals\/.*\.spec\.ts/,
+      metadata: { browserName: "chromium", platform: "desktop", device: "Desktop Chrome" },
       use: { ...devices["Desktop Chrome"] },
     },
     // ── Local desktop browsers ──────────────────────────────────────────────
     {
       name: "chromium",
       testIgnore: /web-vitals\//,
+      metadata: { browserName: "chromium", platform: "desktop", device: "Desktop Chrome" },
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "firefox",
       testIgnore: /web-vitals\//,
+      metadata: { browserName: "firefox", platform: "desktop", device: "Desktop Firefox" },
       use: { ...devices["Desktop Firefox"] },
     },
     {
       name: "webkit",
       testIgnore: /web-vitals\//,
+      metadata: { browserName: "webkit", platform: "desktop", device: "Desktop Safari" },
       use: { ...devices["Desktop Safari"] },
     },
     // ── Local mobile emulation ───────────────────────────────────────────────
     {
       name: "mobile-chrome",
       testIgnore: /web-vitals\//,
+      metadata: { browserName: "chromium", platform: "mobile", device: "Pixel 5" },
       use: { ...devices["Pixel 5"] },
     },
     {
       name: "mobile-safari",
       testIgnore: /web-vitals\//,
+      metadata: { browserName: "webkit", platform: "mobile", device: "iPhone 13" },
       use: { ...devices["iPhone 13"] },
     },
     // ── Responsive breakpoint snapshots ─────────────────────────────────────
     {
       name: "breakpoint-xs",
       testIgnore: /web-vitals\//,
+      metadata: { browserName: "chromium", platform: "mobile", device: "Galaxy S8" },
       use: { ...devices["Galaxy S8"] },
     },
     {
       name: "breakpoint-sm",
       testIgnore: /web-vitals\//,
+      metadata: { browserName: "chromium", platform: "responsive", device: "viewport-640x900" },
       use: { viewport: { width: 640, height: 900 } },
     },
     {
       name: "breakpoint-md",
       testIgnore: /web-vitals\//,
+      metadata: { browserName: "chromium", platform: "responsive", device: "viewport-768x1024" },
       use: { viewport: { width: 768, height: 1024 } },
     },
     {
       name: "breakpoint-lg",
       testIgnore: /web-vitals\//,
+      metadata: { browserName: "chromium", platform: "responsive", device: "viewport-1024x768" },
       use: { viewport: { width: 1024, height: 768 } },
     },
     // ── BrowserStack real devices (only when credentials are present) ────────
@@ -95,6 +109,7 @@ export default defineConfig({
           {
             name: "bs-ios-safari",
             testIgnore: /web-vitals\//,
+            metadata: { browserName: "safari", platform: "ios", device: "iPhone 14" },
             use: {
               connectOptions: {
                 wsEndpoint: `wss://cdp.browserstack.com/playwright?caps=${encodeURIComponent(
@@ -113,6 +128,7 @@ export default defineConfig({
           {
             name: "bs-android-chrome",
             testIgnore: /web-vitals\//,
+            metadata: { browserName: "chrome", platform: "android", device: "Samsung Galaxy S23" },
             use: {
               connectOptions: {
                 wsEndpoint: `wss://cdp.browserstack.com/playwright?caps=${encodeURIComponent(
