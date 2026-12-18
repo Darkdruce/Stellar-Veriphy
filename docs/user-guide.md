@@ -164,6 +164,8 @@ Checks that have not run yet earn 0 points, so content that is still pending or 
 
 ## Viewing a certificate
 
+New to certificates? Read [What a certificate proves (and what it does not)](certificate-verification-explainer.md) first.
+
 Open any item from **Explore** or navigate to `/certificate?id=<ID>`:
 
 - **Verification confidence** — the score panel with its expandable per-factor breakdown (click **Why this score?**).

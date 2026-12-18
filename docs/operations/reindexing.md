@@ -1,5 +1,7 @@
 # Record Reindexing Operator Guide
 
+> If a reindex fails or stalls, follow the [reindex failure runbook](reindex-failure-runbook.md).
+
 This document describes how operators can trigger selective reindexing of records and how to monitor the service-level timeout and slow-response metrics that surface backend bottlenecks.
 
 ---

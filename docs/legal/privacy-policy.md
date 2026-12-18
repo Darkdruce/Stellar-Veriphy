@@ -36,6 +36,8 @@ StellarVeriphy does not set tracking or advertising cookies, and does not run th
 - **Right to erasure:** use "Delete all my data". Because storage is local-only, deletion is immediate and complete — there is no server-side copy to separately purge.
 - **Right to know / opt out of sale:** StellarVeriphy does not sell or share personal data with third parties, because it does not collect any on a server in the first place.
 
+Requests that cannot be handled through self-service are processed under the [privacy request handling guide](privacy-request-handling.md).
+
 ## Data retention
 
 See [`data-retention-policy.md`](data-retention-policy.md) for the retention window of each data category listed above.
