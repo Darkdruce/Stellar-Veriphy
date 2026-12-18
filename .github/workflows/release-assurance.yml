@@ -1,0 +1,63 @@
+name: Release assurance
+on:
+  pull_request:
+  push:
+    branches: [main, beta, alpha]
+  workflow_call:
+    inputs:
+      source_ref:
+        required: false
+        type: string
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test scripts/security/secret-scanner.test.mjs
+      - run: node scripts/check-test-secrets.mjs
+  licenses:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.sha }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node scripts/security/license-inventory.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-licenses
+          path: reports/dependency-licenses.json
+          if-no-files-found: error
+  headers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.sha }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:frontend
+      - run: pnpm --filter frontend exec playwright test e2e/security-headers.spec.ts --project=chromium
+        env:
+          PLAYWRIGHT_WEB_SERVER_COMMAND: pnpm start
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: security-header-results
+          path: frontend/playwright-report/

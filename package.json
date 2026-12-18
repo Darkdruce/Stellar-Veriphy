@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "Decentralized content verification and provenance platform on the Stellar blockchain",
   "scripts": {
+    "security:secrets": "node scripts/check-test-secrets.mjs",
+    "security:secrets:test": "node --test scripts/security/secret-scanner.test.mjs",
+    "security:licenses": "node scripts/security/license-inventory.mjs",
     "dev:frontend": "pnpm --filter frontend dev",
     "build:frontend": "pnpm --filter frontend build",
     "dev:backend": "pnpm --filter backend dev",

@@ -1,0 +1,60 @@
+name: Release artifact provenance
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing supported release tag to build and attest
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  assurance:
+    uses: ./.github/workflows/release-assurance.yml
+    with:
+      source_ref: ${{ github.event.release.tag_name || inputs.tag }}
+  build:
+    needs: assurance
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:frontend
+      - run: pnpm build:backend
+      - name: Package artifacts and record exact source revision
+        shell: bash
+        run: |
+          mkdir -p release-artifacts
+          tar --exclude='.next/cache' -czf release-artifacts/frontend.tar.gz -C frontend .next public package.json
+          tar -czf release-artifacts/backend.tar.gz -C backend dist package.json
+          git rev-parse HEAD > release-artifacts/SOURCE_REVISION.txt
+          node scripts/security/release-statement.mjs
+          cd release-artifacts
+          sha256sum frontend.tar.gz backend.tar.gz SOURCE_REVISION.txt provenance.json > SHA256SUMS
+      - uses: actions/attest-build-provenance@v2
+        id: attest
+        with:
+          subject-path: release-artifacts/*
+      - name: Attach verification evidence to the release
+        shell: bash
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          cp "$BUNDLE" release-artifacts/provenance.sigstore.json
+          gh release upload "$RELEASE_TAG" release-artifacts/* --repo "$GITHUB_REPOSITORY"

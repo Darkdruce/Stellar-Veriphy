@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "test:security:headers": "playwright test e2e/security-headers.spec.ts --project=chromium",
     "dev": "next dev",
     "build": "next build && node lib/error-tracking/source-map-upload.js",
     "build:analyze": "ANALYZE=true next build",

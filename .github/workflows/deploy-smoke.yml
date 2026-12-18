@@ -11,7 +11,10 @@ on:
         required: false
 
 jobs:
+  assurance:
+    uses: ./.github/workflows/release-assurance.yml
   smoke:
+    needs: assurance
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -96,6 +96,15 @@ Environment variables required for manual releases:
 
 ## Release Notes
 
+Supported releases must pass the [release assurance and artifact verification
+procedure](docs/security/release-assurance.md). The release provenance workflow
+attaches application build archives, source revision, SHA-256 checksums, an
+integrity statement, and a signed provenance bundle after publication. Do not
+promote a release until that workflow succeeds. Link its run and attached
+verification assets in the release notes, alongside the dependency-license
+inventory and security-header results. Manual local semantic-release execution
+alone does not produce this evidence.
+
 Release notes are automatically generated from:
 
 - Commit messages
