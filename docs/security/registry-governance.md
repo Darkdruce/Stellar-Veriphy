@@ -165,6 +165,7 @@ Set `RegistryTenantContext.active = false`.  `evaluateGovernanceAction` will ret
 
 ## References
 
+- [`sample-enterprise-policy-bundle.md`](sample-enterprise-policy-bundle.md) — least-privilege enterprise tenant sample
 - `packages/shared/registry-governance/index.ts` — implementation
 - `packages/shared/tenant/index.ts` — cross-tenant data segregation model
 - `contracts/registry/src/lib.rs` — on-chain registry contract
