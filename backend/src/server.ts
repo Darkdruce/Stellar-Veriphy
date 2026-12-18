@@ -13,6 +13,7 @@ import type { ProviderDegradationTracker } from "./lib/degraded.js";
 import type { JobQueue } from "./jobs/queue.js";
 import type { Logger } from "./lib/logger.js";
 import type { RateLimitResult, RateLimiter } from "./lib/rate-limiter.js";
+import { AbuseDetector } from "./lib/abuse-detection.js";
 import {
   maintenanceRejected,
   registry,
@@ -88,13 +89,13 @@ const REQUEST_TIMEOUT_MS = config.http.requestTimeoutMs;
 /** Reindex scopes accepted by POST /api/admin/reindex (#854). */
 const REINDEX_SCOPES = new Set(["contentHashes", "verificationIds"]);
 const MAX_REINDEX_TARGETS = 500;
-const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_WINDOW_MS = config.rateLimits.windowMs;
 
 type RateLimitTier = "anonymous" | "authenticated" | "trusted";
 type RateLimitRouteClass = "publicRead" | "publicWrite" | "privateRead" | "privateWrite";
 
 const RATE_LIMITS: Record<RateLimitRouteClass, Record<RateLimitTier, number>> = {
-  publicRead: { anonymous: 120, authenticated: 300, trusted: 1_200 },
+  publicRead: config.rateLimits.publicRead,
   publicWrite: { anonymous: 20, authenticated: 60, trusted: 300 },
   privateRead: { anonymous: 10, authenticated: 120, trusted: 300 },
   privateWrite: { anonymous: 5, authenticated: 60, trusted: 120 },
@@ -186,6 +187,21 @@ function rateLimitClass(route: Route, method: string): RateLimitRouteClass | und
   return isRead ? "publicRead" : "publicWrite";
 }
 
+/** Public lookup routes monitored for scraping. Progress polling is excluded to preserve legitimate verification use. */
+function publicLookupTarget(route: Route, url: URL, params: Params): string | undefined {
+  const source = route.pattern.source;
+  if (source === /^\/api\/verifications\/(?<jobId>[^/]+)$/.source) return `verification:${params.jobId}`;
+  if (source === /^\/api\/verifications$/.source) {
+    const contentHash = url.searchParams.get("contentHash");
+    const creator = url.searchParams.get("creator");
+    if (contentHash) return `content:${contentHash.toLowerCase()}`;
+    if (creator) return `creator:${creator}`;
+    return undefined;
+  }
+  if (source === /^\/api\/certificates\/(?<certId>[^/]+)$/.source) return `certificate:${params.certId}`;
+  return undefined;
+}
+
 /** Health, metrics and operator endpoints keep working during maintenance so it can be observed and ended. */
 function exemptFromMaintenance(route: Route, pathname: string): boolean {
   return route.admin === true || pathname.startsWith("/health") || pathname === "/metrics";
@@ -237,6 +253,7 @@ function permissionState(userId: string, permission: string): { granted: boolean
 
 export function createHttpServer({ security, health, queue, cleanup, verifications, maintenance, webhooks, rateLimiter, log, checksumScanner, batchValidation }: ServerDeps): Server {
 export function createHttpServer({ security, health, queue, cleanup, verifications, maintenance, webhooks, rateLimiter, softDelete, degradation, log }: ServerDeps): Server {
+  const abuseDetector = new AbuseDetector(config.abuseDetection);
   const routes: Route[] = [
     { method: "GET", pattern: /^\/admin\/risk\/(?<creator>[^/]+)$/, admin: true,
       handler: async (_req, res, { creator }) => {
@@ -940,8 +957,12 @@ export function createHttpServer({ security, health, queue, cleanup, verificatio
       }
 
       const limitClass = rateLimitClass(route, method);
+      let rateTier: RateLimitTier | undefined;
+      let rateIdentity: string | undefined;
       if (limitClass) {
         const { tier, identity } = rateLimitIdentity(req);
+        rateTier = tier;
+        rateIdentity = identity;
         const limit = RATE_LIMITS[limitClass][tier];
         let decision: RateLimitResult;
         try {
@@ -991,6 +1012,42 @@ export function createHttpServer({ security, health, queue, cleanup, verificatio
           maintenanceRejected.inc({ method });
           res.setHeader("retry-after", String(maintenance.retryAfterSeconds(config.maintenance.retryAfterSeconds)));
           return send(res, 503, { error: "Service is under maintenance", code: "MAINTENANCE", message, endsAt });
+        }
+      }
+
+      const lookupTarget = limitClass === "publicRead" ? publicLookupTarget(route, url, params) : undefined;
+      if (limitClass === "publicRead" && lookupTarget && rateTier && rateIdentity) {
+        const abuse = abuseDetector.observe({
+          identity: rateIdentity,
+          tier: rateTier,
+          routeClass: "publicRead",
+          target: lookupTarget,
+        });
+        for (const pattern of abuse.alerted) {
+          log.warn("public lookup abuse pattern detected", {
+            pattern,
+            tier: rateTier,
+            routeClass: "publicRead",
+            identity: abuse.identityHash.slice(0, 12),
+          });
+        }
+        if (abuse.throttled) {
+          const retryAfterSeconds = abuse.retryAfterSeconds;
+          res.setHeader("retry-after", String(retryAfterSeconds));
+          res.setHeader("x-ratelimit-remaining", "0");
+          res.setHeader("x-ratelimit-reset", String(Math.ceil((Date.now() + retryAfterSeconds * 1000) / 1000)));
+          return send(res, 429, {
+            error: "Too many requests",
+            code: "RATE_LIMITED",
+            message: `Rate limit exceeded. Retry in ${retryAfterSeconds} second${retryAfterSeconds === 1 ? "" : "s"}.`,
+            retryAfterSeconds,
+            rateLimit: {
+              limit: RATE_LIMITS.publicRead[rateTier],
+              remaining: 0,
+              windowSeconds: Math.ceil(RATE_LIMIT_WINDOW_MS / 1000),
+              retryAt: new Date(Date.now() + retryAfterSeconds * 1000).toISOString(),
+            },
+          });
         }
       }
 

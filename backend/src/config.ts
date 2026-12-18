@@ -49,6 +49,30 @@ export const config = {
   rateLimits: {
     /** Comma-separated bearer tokens for approved integrations; these affect throttling, not authorization. */
     trustedTokens: [...new Set(list("RATE_LIMIT_TRUSTED_TOKENS", []))],
+    windowMs: int("RATE_LIMIT_WINDOW_MS", 60_000),
+    publicRead: {
+      anonymous: int("RATE_LIMIT_PUBLIC_READ_ANONYMOUS", 120),
+      authenticated: int("RATE_LIMIT_PUBLIC_READ_AUTHENTICATED", 300),
+      trusted: int("RATE_LIMIT_PUBLIC_READ_TRUSTED", 1_200),
+    },
+  },
+
+  abuseDetection: {
+    enabled: bool("ABUSE_DETECTION_ENABLED", true),
+    /** Sliding detection bucket window for repeated public lookups. */
+    windowMs: int("ABUSE_DETECTION_WINDOW_MS", 60_000),
+    /** Distinct verification/certificate IDs looked up in one window before flagging scraping. */
+    distinctTargetsThreshold: int("ABUSE_DETECTION_DISTINCT_TARGETS_THRESHOLD", 40),
+    /** Repeated lookups of the same record in one window before flagging automated polling. */
+    repeatTargetThreshold: int("ABUSE_DETECTION_REPEAT_TARGET_THRESHOLD", 60),
+    /** Total public lookup requests in one window before flagging high volume. */
+    windowRequestThreshold: int("ABUSE_DETECTION_WINDOW_REQUESTS_THRESHOLD", 100),
+    /** Temporary throttle applied after a detection signal; 0 disables throttling and keeps alerting only. */
+    throttleMs: int("ABUSE_DETECTION_THROTTLE_MS", 300_000),
+    /** Minimum gap between alert logs/metrics for the same identity and pattern. */
+    alertCooldownMs: int("ABUSE_DETECTION_ALERT_COOLDOWN_MS", 60_000),
+    /** Upper bound on tracked hashed identities to keep memory bounded under address rotation. */
+    maxTrackedIdentities: int("ABUSE_DETECTION_MAX_TRACKED_IDENTITIES", 10_000),
   },
 
   mongo: {
@@ -235,6 +259,31 @@ if (config.webhooks.maxAttempts < 1 || config.webhooks.maxAttempts > 20) {
 }
 if (config.rateLimits.trustedTokens.some((token) => token.length < 32)) {
   throw new Error("Invalid RATE_LIMIT_TRUSTED_TOKENS: every token must contain at least 32 characters");
+}
+if (config.rateLimits.windowMs < 1_000) {
+  throw new Error("Invalid RATE_LIMIT_WINDOW_MS: expected an integer of at least 1000");
+}
+for (const [tier, limit] of Object.entries(config.rateLimits.publicRead)) {
+  if (limit < 1) {
+    throw new Error(`Invalid RATE_LIMIT_PUBLIC_READ_${tier.toUpperCase()}: expected a positive integer`);
+  }
+}
+if (config.abuseDetection.windowMs < 1_000) {
+  throw new Error("Invalid ABUSE_DETECTION_WINDOW_MS: expected an integer of at least 1000");
+}
+for (const [setting, value] of Object.entries({
+  ABUSE_DETECTION_DISTINCT_TARGETS_THRESHOLD: config.abuseDetection.distinctTargetsThreshold,
+  ABUSE_DETECTION_REPEAT_TARGET_THRESHOLD: config.abuseDetection.repeatTargetThreshold,
+  ABUSE_DETECTION_WINDOW_REQUESTS_THRESHOLD: config.abuseDetection.windowRequestThreshold,
+  ABUSE_DETECTION_MAX_TRACKED_IDENTITIES: config.abuseDetection.maxTrackedIdentities,
+})) {
+  if (value < 1) throw new Error(`Invalid ${setting}: expected a positive integer`);
+}
+if (config.abuseDetection.throttleMs < 0) {
+  throw new Error("Invalid ABUSE_DETECTION_THROTTLE_MS: expected a non-negative integer");
+}
+if (config.abuseDetection.alertCooldownMs < 0) {
+  throw new Error("Invalid ABUSE_DETECTION_ALERT_COOLDOWN_MS: expected a non-negative integer");
 }
 if (config.capacityForecast.horizonDays < 1) {
   throw new Error("Invalid CAPACITY_FORECAST_HORIZON_DAYS: expected a positive integer");
