@@ -14,6 +14,7 @@ initial triage: five business days. Full scope and disclosure timelines follow b
 Operational guides: [dependency review](docs/security/dependency-review.md),
 [incident communication and approved templates](docs/operations/incident-communication.md),
 [secret rotation rehearsal](docs/security/secret-rotation-rehearsal.md),
+[account recovery guidance](docs/security/account-recovery.md),
 [data classification guide](docs/security/data-classification.md) and
 [incident command checklist](docs/operations/incident-command-checklist.md).
 =======
@@ -384,6 +385,7 @@ Detailed security implementation guides are in [`docs/security/`](./docs/securit
 | [`docs/security/security-headers.md`](./docs/security/security-headers.md) | HTTP header set, rationale per header, how to verify, policy change guidance |
 | [`docs/security/governance-framework.md`](./docs/security/governance-framework.md) | Autonomous governance — stakeholder roles, review paths, trust thresholds, emergency actions, audit trail |
 | [`docs/security/secret-rotation-rehearsal.md`](./docs/security/secret-rotation-rehearsal.md) | Secret rotation rehearsal — dual-credential overlap, revocation schedule, redacted rehearsal output, stale-credential detection |
+| [`docs/security/account-recovery.md`](./docs/security/account-recovery.md) | Phishing-resistant account recovery — strong verification, no support override, user warnings, audit logging |
 | [`docs/security/data-classification.md`](./docs/security/data-classification.md) | Data classification guide — public, confidential, and sensitive provenance data with concrete examples, storage and sharing rules, and alignment with retention practices |
 | [`docs/testing/test-data-privacy-audit.md`](./docs/testing/test-data-privacy-audit.md) | Test-data privacy audit — synthetic/anonymized fixtures, log and screenshot review, and the automated secret-format check that blocks common secret patterns in CI |
 | [`docs/operations/incident-command-checklist.md`](./docs/operations/incident-command-checklist.md) | Incident command checklist — roles, required decisions, legal/security/engineering considerations, evidence preservation, recovery, and auditable incident record |
