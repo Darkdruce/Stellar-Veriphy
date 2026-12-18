@@ -12,7 +12,7 @@ data. Coordinate publication with maintainers. Acknowledgement target: 48 hours;
 initial triage: five business days. Full scope and disclosure timelines follow below.
 
 Operational guides: [dependency review](docs/security/dependency-review.md),
-[incident communication](docs/operations/incident-communication.md),
+[incident communication and approved templates](docs/operations/incident-communication.md),
 [secret rotation rehearsal](docs/security/secret-rotation-rehearsal.md),
 [data classification guide](docs/security/data-classification.md) and
 [incident command checklist](docs/operations/incident-command-checklist.md).
