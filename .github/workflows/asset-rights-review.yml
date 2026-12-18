@@ -1,0 +1,40 @@
+name: Asset rights review reminder
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+    paths:
+      - '**/*.svg'
+      - '**/*.png'
+      - '**/*.jpg'
+      - '**/*.jpeg'
+      - '**/*.webp'
+      - '**/*.gif'
+      - '**/*.ico'
+      - '**/*.mp4'
+      - '**/*.pdf'
+      - '**/*.ai'
+      - '**/*.eps'
+      - '**/*logo*'
+      - '**/*brand*'
+      - '**/*promo*'
+  issues:
+    types: [opened, edited, reopened]
+
+permissions: {}
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a recorded review before public reuse
+        shell: bash
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'GUIDANCE'
+          ## Copyright and trademark review reminder
+          If this submission includes logos, marks, or promotional assets, keep them pending until a maintainer reviews the specific version and intended public use.
+
+          Follow `docs/legal/asset-rights-review.md`. Record the asset reference/version, rights evidence, reviewer, date, and approval or rejection with rationale in the linked issue/PR or a restricted case record. Link a non-sensitive decision reference before publication.
+
+          Provenance verification and this automated reminder do not establish rights or provide legal approval. Maintainer review is not a legal opinion, guarantee of rights, or rights-holder endorsement.
+          GUIDANCE

@@ -36,6 +36,8 @@ Explain these limits to the requester plainly. On-chain data cannot be erased by
 
 ## 4. Fulfilment
 
+For tenant-wide deletion, use the reviewed scope inventory, exception register, and independent completion summary in the [tenant deletion verification workflow](tenant-deletion-verification.md). For new collection, sharing, or retention features, complete the [privacy impact assessment](privacy-impact-assessment-template.md) before release.
+
 - **Access / export:** send a machine-readable export (JSON) over a secure channel. Do not attach it to a public issue.
 - **Correction:** update off-chain records. For on-chain metadata, guide the owner to make the update from their wallet.
 - **Deletion:** delete off-chain copies, confirm self-service deletion for browser data, and document any items kept under a legal exception.
