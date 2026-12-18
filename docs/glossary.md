@@ -10,6 +10,7 @@ Terms used across StellarVeriphy's contracts, documentation, and codebase. Entri
 - [Provenance basics](#provenance-basics)
 - [Stellar and Soroban fundamentals](#stellar-and-soroban-fundamentals)
 - [Provenance certificates](#provenance-certificates)
+- [Manifest fields](#manifest-fields)
 - [Verification and attestation](#verification-and-attestation)
 - [Oracle and request lifecycle](#oracle-and-request-lifecycle)
 - [Providers](#providers)
@@ -154,7 +155,7 @@ An optional Unix timestamp stored in `ProvenanceCert.expires_at`. Once `ledger_t
 A permanent, irreversible flag (`ProvenanceCert.locked = true`) set by the owner via `lock_certificate`. Once locked, a certificate cannot be transferred or have its metadata updated. The lock cannot be undone.
 
 **Manifest**
-A JSON document describing a piece of content's origin and metadata. Its SHA-256 hash becomes the `manifest_hash` stored in a certificate. Fields include `contentHash`, `creator`, `timestamp`, and `metadata` (device, location, AI model used, etc.). See the [manifest schema docs](manifest-schema/).
+A JSON document describing a piece of content's origin and metadata. Its SHA-256 hash becomes the `manifest_hash` stored in a certificate. Fields include `contentHash`, `creator`, `timestamp`, and `metadata` (device, location, AI model used, etc.). See [Manifest fields](#manifest-fields) for every field, format, unit, and validation rule, and the [manifest schema docs](manifest-schema/).
 
 **Manifest hash**
 A SHA-256 hash of the content manifest JSON. Acts as the primary deduplication key for certificates. Stored in `ProvenanceCert.manifest_hash` and indexed for reverse lookups (manifest → certificate ID).
@@ -203,6 +204,54 @@ An enum badge indicating how thoroughly a certificate's content was verified:
 | `Standard` | Auto-assigned at mint when all three fields are non-empty |
 | `Premium` | Oracle-upgraded via `set_verification_level` after off-chain provider-reputation checks |
 | `Enterprise` | Oracle-upgraded via `set_verification_level`; highest trust tier |
+
+---
+
+## Manifest fields
+
+Field names, formats, units, defaults, and validation limits for content manifests. Rules match the v1/v2 JSON Schemas in [`docs/manifest-schema/`](manifest-schema/) and the shared validators in `packages/shared/validation/manifestSchema.ts` and `manifestSanitize.ts`. Values are validated in wire form with no normalization; use the field names exactly as shown.
+
+### Top-level fields
+
+| Field | Schema | Required | Format and limits | Default |
+|---|---|---|---|---|
+| `schemaVersion` | v1, v2 | v2: required. v1: optional. | v1 must be `"1.0.0"` (or omitted); v2 must be `"2.0.0"`. Other values are rejected. | v1: omitted (`1.0.0`). v2: none. |
+| `contentHash` | v1, v2 | Required | Exactly 64 hexadecimal characters (`a-f`, `A-F`, `0-9`). No `sha256:` prefix or spaces. | None |
+| `creator` | v1, v2 | Required | Stellar public key: `G` followed by 55 characters from `A-Z` and `2-7`, with a valid Stellar StrKey checksum. | None |
+| `timestamp` | v1, v2 | Required | ISO 8601 date-time with seconds and a timezone, e.g. `2026-01-31T12:00:00Z`. The calendar date must be real (no `2026-02-31`). | None |
+| `metadata` | v1, v2 | Optional | Object containing only the fields listed below. | Omitted |
+| `media` | v2 only | Optional | Object containing only the fields listed below. Rejected in v1. | Omitted |
+
+### `metadata` fields
+
+All metadata values are strings. Each field is optional, but a present value must be 1 to 256 characters (empty strings are rejected; omit the field instead). Unknown metadata keys are rejected.
+
+| Field | Meaning | Format and limits |
+|---|---|---|
+| `metadata.device` | Device, camera, or tool that created the content. | String, 1–256 characters. |
+| `metadata.location` | Where the content was created. | String, 1–256 characters. Free text, not a parsed coordinate format. |
+| `metadata.aiModel` | AI model or tool used to create or edit the content. | String, 1–256 characters. |
+
+### `media` fields (v2 only)
+
+All media fields are optional. Unknown media keys are rejected.
+
+| Field | Meaning | Format, units, and limits |
+|---|---|---|
+| `media.fileName` | Base name of the media file. | String, 1–128 characters. Base name only: no `/` or `\`, no `..` path traversal, no drive prefix such as `C:`. |
+| `media.fileType` | MIME type of the media file. | One of: `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `video/mp4`, `video/webm`, `audio/mpeg`, `audio/wav`. |
+| `media.fileSizeBytes` | Media file size in **bytes**, not kilobytes or megabytes. | Integer from `1` to `104857600` (100 MiB / 100 × 1024 × 1024 bytes). |
+
+### Validation and sanitization limits
+
+| Limit | Value | Applies to |
+|---|---|---|
+| Raw manifest body size | 16,384 bytes (16 KiB) | Raw JSON before parsing, checked at upload boundaries. |
+| Nesting depth | 4 levels | Whole manifest object (top level is depth 0). |
+| Total keys | 64 | All objects in the manifest. |
+| Any string value | 1,024 characters | Before field-specific limits above. |
+
+Additional content checks reject unsafe field names (`__proto__`, `constructor`, `prototype`), control characters, bidirectional text controls, zero-width/invisible characters, unpaired UTF-16 surrogates, HTML markup or character entities, script content (`javascript:`, `vbscript:`, `data:` URLs, `on…=` event handlers), and path separators or traversal in `fileName`. Unknown fields are rejected at every level.
 
 ---
 

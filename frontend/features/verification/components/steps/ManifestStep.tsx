@@ -75,6 +75,18 @@ export function ManifestStep() {
   return (
     <div className="space-y-6">
       <h2 className="text-2xl font-bold">Attach Manifest</h2>
+      <p className="text-sm text-gray-600 dark:text-gray-400">
+        Manifest fields and validation limits are defined in the{" "}
+        <a
+          href="https://github.com/Stellar-Veriphy/Stellar-Veriphy/blob/main/docs/glossary.md#manifest-fields"
+          target="_blank"
+          rel="noreferrer"
+          className="text-blue-600 dark:text-blue-400 underline hover:no-underline"
+        >
+          manifest field glossary
+        </a>
+        .
+      </p>
 
       {!selectedFile ? (
         <div className="space-y-4">

@@ -116,7 +116,16 @@ export default function ManifestPage() {
       <div className="max-w-4xl mx-auto">
         <h1 className="text-3xl font-bold mb-2 text-black dark:text-white">Manifest Generator</h1>
         <p className="text-gray-600 dark:text-gray-400 mb-2">
-          Build a content manifest interactively with live preview.
+          Build a content manifest interactively with live preview. See the{" "}
+          <a
+            href="https://github.com/Stellar-Veriphy/Stellar-Veriphy/blob/main/docs/glossary.md#manifest-fields"
+            target="_blank"
+            rel="noreferrer"
+            className="text-blue-600 dark:text-blue-400 underline hover:no-underline"
+          >
+            manifest field glossary
+          </a>{" "}
+          for field definitions, units, and limits.
         </p>
         <div className="mb-6 flex justify-end">
           <AutoSaveIndicator

@@ -173,6 +173,7 @@ in the compliance audit trail (`frontend/lib/compliance/complianceAuditTrail.ts`
 
 ## Related
 
+- [`sample-enterprise-policy-bundle.md`](sample-enterprise-policy-bundle.md) — least-privilege enterprise tenant sample
 - `packages/shared/access-policy/index.ts` — implementation
 - `docs/adr/0014-dynamic-provenance-access-policy.md` — decision record
 - `frontend/lib/security/permissionModel.ts` — role-level permission model

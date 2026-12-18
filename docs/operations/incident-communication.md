@@ -61,16 +61,68 @@ availability notice within the cadence above. Arrange warranted direct affected-
 notifications through established support contacts. Refer notification obligations to
 the responsible privacy/legal owner under the project's privacy policy.
 
-## Update template
+## Approved communication templates
 
-> [INC-ID] Investigating / Identified / Monitoring / Resolved — [UTC timestamp].
-> Impact: [features, networks, start time and symptoms].
-> User action: [safe workaround or no action currently required].
-> Progress: [confirmed facts; recovery estimate only when supported].
-> Next update: [UTC time, even if there is no change].
-> Status: [canonical thread link].
+Use these templates for every public or user-facing incident notice. Fill every
+bracket, keep the severity cadence from the table above, and use UTC timestamps.
+Every notice must show a status (`Investigating`, `Identified`, `Monitoring`, or
+`Resolved`) and a next-update time; only a `Resolved` notice may omit a next update.
+
+Write confirmed facts only. Do not state that data, keys, or accounts are safe until
+that has been verified. Use "we are investigating whether…" or "not yet known" for
+open questions, and give a recovery estimate only when evidence supports it. Never
+include secrets, exploit steps, personal data, affected-user lists, private
+hostnames, or unverified attribution. For security incidents, follow the
+[security incidents](#security-incidents) section and obtain security maintainer
+approval before publishing.
+
+### Initial notice
+
+> **[INC-ID] Investigating — [UTC timestamp]**
+> **Status:** Investigating
+> **Impact:** [affected features/networks, known start time or "unknown", symptoms]
+> **What we know:** [confirmed facts only; state what is not yet known]
+> **User action:** [safe workaround or "No action is currently required."]
+> **Next update:** [UTC time, within the severity cadence]
+> **Updates:** [canonical thread link]
+
+### Update
+
+> **[INC-ID] [Investigating|Identified|Monitoring] — [UTC timestamp]**
+> **Status:** [Investigating|Identified|Monitoring]
+> **Impact:** [current confirmed impact and what changed since the last update]
+> **Progress:** [confirmed facts; no unverified cause or recovery estimate]
+> **User action:** [safe workaround or "No action is currently required."]
+> **Next update:** [UTC time, even if there is no change]
+> **Updates:** [canonical thread link]
+
+### Resolution
+
+> **[INC-ID] Resolved — [UTC timestamp]**
+> **Status:** Resolved
+> **Impact:** [affected features/networks, start time, recovery time, remaining impact]
+> **Root cause:** [confirmed cause, or "Under investigation; postmortem to follow."]
+> **User action:** [required follow-up or "None."]
+> **Follow-up:** [postmortem publication target date and follow-up owner]
+> **Updates:** [canonical thread link]
+
+### Postmortem summary
+
+Publish a sanitized summary within five business days of recovery and link it from
+the canonical thread. Keep sensitive evidence, affected-user lists, and private
+appendix material in the private incident record.
+
+> **[INC-ID] Postmortem summary — [UTC date]**
+> **Summary:** [one to three sentences describing user impact]
+> **Timeline (UTC):** [detection, first notice, mitigation, resolution, key decisions]
+> **Impact:** [duration, affected features/users/data; no-impact statements only if verified]
+> **Root cause:** [confirmed technical cause]
+> **Detection and response:** [what worked and what delayed detection or recovery]
+> **What we are changing:** [preventive action, owner, due date]
+> **Sensitive details:** [withheld categories and where the private record is held]
 
 Within two business days of recovery, assign follow-up owners. Within five business
-days publish a sanitized review linked from the thread: impact, timeline, detection,
-known root cause, recovery, communication gaps and preventive actions with owners and
-deadlines. Review contacts and exercise primary-channel failure quarterly.
+days publish the sanitized postmortem summary linked from the thread: impact,
+timeline, detection, known root cause, recovery, communication gaps and preventive
+actions with owners and deadlines. Review contacts and exercise primary-channel
+failure quarterly.

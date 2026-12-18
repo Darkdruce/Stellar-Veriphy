@@ -63,3 +63,7 @@ signed_out ─login─▶ authenticating ─▶ active ─▶ refreshing ─▶ 
 `AuthSessionProvider` deduplicates refreshes within a tab, shares tokens across
 tabs through `localStorage`, and keeps the session on retryable failures (network
 errors, 5xx) so a transient outage doesn't sign the user out.
+
+## Related
+
+- [`account-recovery.md`](account-recovery.md) — phishing-resistant recovery guidance
