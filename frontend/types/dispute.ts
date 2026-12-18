@@ -81,6 +81,7 @@ export type DisputeTrigger =
   | "creator_request"        // the original creator wants the record corrected
   | "duplicate_record"       // same content exists under multiple certificates
   | "identity_fraud"         // the creator address was spoofed or stolen
+  | "false_positive_scan"    // an automated content/provenance scan flagged the record incorrectly
   | "other";
 
 // ---------------------------------------------------------------------------
@@ -128,6 +129,61 @@ export interface DisputeRecord {
    * (e.g. `provenance.revoke_certificate` was called).
    */
   onChainTxHash?: string;
+  /** Details attached when the record was submitted through the scan false-positive appeal flow. */
+  scanAppeal?: ScanAppealDetails;
+}
+
+/** Which automated scan produced the flagged outcome being appealed. */
+export type ScanAppealRecordType = "content_scan" | "provenance_scan";
+
+/** Appeal metadata stored alongside a dispute raised through `/api/appeals`. */
+export interface ScanAppealDetails {
+  recordType: ScanAppealRecordType;
+  /** Identifier of the scan run/result that flagged the record, when available. */
+  scanRecordId?: string;
+  /** ISO 8601 timestamp when the appeal was submitted. */
+  submittedAt: string;
+}
+
+/**
+ * Body for submitting a content or provenance scan false-positive appeal
+ * (POST /api/appeals). The appeal is stored as a content dispute with trigger
+ * `false_positive_scan`, so it uses the same moderation queue and audit trail.
+ */
+export interface ScanAppealRequest {
+  /** Which scan outcome is being challenged. */
+  recordType: ScanAppealRecordType;
+  /** Certificate ID of the affected record. */
+  recordId: string;
+  /** Optional scan run/result identifier shown in the flag notification. */
+  scanRecordId?: string;
+  /** SHA-256 content hash of the affected asset. */
+  contentHash: string;
+  /** Why the scan outcome is wrong (required, 20–1000 chars). */
+  explanation: string;
+  /** Stellar address of the appellant (optional — anonymous appeals allowed). */
+  submittedBy?: string;
+  /** Supporting evidence or explanation attachments. */
+  evidence?: DisputeEvidence[];
+}
+
+/**
+ * Public decision/status view for a scan false-positive appeal
+ * (GET /api/appeals/:id). Internal operator notes are omitted.
+ */
+export interface ScanAppealStatus {
+  id: string;
+  status: DisputeStatus;
+  recordType: ScanAppealRecordType;
+  certificateId: string;
+  contentHash: string;
+  scanRecordId?: string;
+  decision: DisputeResolutionOutcome | null;
+  decisionSummary: string | null;
+  submittedAt: string;
+  updatedAt: string;
+  resolvedAt: string | null;
+  auditUrl: string;
 }
 
 // ---------------------------------------------------------------------------
