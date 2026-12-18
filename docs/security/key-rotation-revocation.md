@@ -148,6 +148,7 @@ Key rotation and revocation events that affect the shared trust anchor set (`tee
 ## References
 
 - `packages/shared/key-lifecycle/index.ts` — implementation
+- `docs/security/key-compromise-response.md` — incident response runbook for compromised keys
 - `docs/security/key-management.md` — key inventory and custody model
 - `docs/security/tee-attestation-service.md` — TEE key generation and rotation
 - `docs/deployment/ci-cd-pipeline.md` — CI/CD credential rotation
