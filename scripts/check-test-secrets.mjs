@@ -322,8 +322,6 @@ function scanFile(filePath) {
     return findings;
   }
 
-  const lines = content.split(/\r?\n/);
-
   for (const rule of RULES) {
     // Reset lastIndex for global regexes.
     rule.regex.lastIndex = 0;
@@ -339,15 +337,13 @@ function scanFile(filePath) {
       // Determine line number from match index.
       const before = content.slice(0, match.index);
       const lineNumber = before.split(/\r?\n/).length;
-      const lineText = lines[lineNumber - 1] || '';
-
       findings.push({
         file: relative(SCAN_ROOT, filePath),
         line: lineNumber,
         rule: rule.name,
         description: rule.description,
         secret: redact(captured),
-        context: lineText.trim().slice(0, 160),
+        context: '[redacted: source line may contain credentials]',
       });
 
       // Avoid infinite loops on zero-length matches.
@@ -394,4 +390,6 @@ function main() {
   process.exit(1);
 }
 
-main();
+export { RULES };
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();
