@@ -3,6 +3,9 @@
 This guide shows how to integrate StellarVeriphy verification and provenance
 features into external applications.
 
+Verification providers joining the network should also complete the
+[external provider integration checklist](integration/provider-checklist.md).
+
 ## 1. Choose an Integration Path
 
 | Path           | Best for                                 | Entry point                            |
