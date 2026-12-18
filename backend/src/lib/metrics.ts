@@ -359,6 +359,37 @@ export const maintenanceRejected = new Counter({
   registers,
 });
 
+// --- Public lookup abuse detection (#1009) -----------------------------------
+// Bounded labels only: never include client identity, IP, target IDs, hashes,
+// or request URLs. Identities and targets are hashed inside the detector.
+
+export const abuseDetectionLookups = new Counter({
+  name: "sv_abuse_detection_lookups_total",
+  help: "Public lookup requests evaluated for automated abuse, by tier, route class and outcome (allowed, throttled)",
+  labelNames: ["tier", "route_class", "outcome"] as const,
+  registers,
+});
+
+export const abuseDetectionSignals = new Counter({
+  name: "sv_abuse_detection_signals_total",
+  help: "Automated scraping or polling patterns detected on public lookups, by pattern and tier",
+  labelNames: ["pattern", "tier"] as const,
+  registers,
+});
+
+export const abuseDetectionAlerts = new Counter({
+  name: "sv_abuse_detection_alerts_total",
+  help: "Abuse detection alerts emitted after the per-identity cooldown, by pattern",
+  labelNames: ["pattern"] as const,
+  registers,
+});
+
+export const abuseDetectionTrackedIdentities = new Gauge({
+  name: "sv_abuse_detection_tracked_identities",
+  help: "Hashed client identities currently tracked in the abuse detection windows",
+  registers,
+});
+
 // --- Webhook deliveries (#789) -----------------------------------------------
 
 export const webhookDeliveries = new Counter({

@@ -233,6 +233,54 @@ For each dispute:
 
 ---
 
+## Content scan false-positive appeals
+
+Automated content and provenance scans can flag a legitimate record. Anyone can challenge a scan outcome through the dedicated appeal endpoint, which records the appeal as a content dispute with trigger `false_positive_scan`.
+
+### Submit an appeal
+
+```http
+POST /api/appeals
+Content-Type: application/json
+
+{
+  "recordType": "content_scan",
+  "recordId": "42",
+  "scanRecordId": "scan_1720000000_abc12",
+  "contentHash": "a1b2…",
+  "explanation": "The scanner matched a stock photo but this asset is the original work.",
+  "submittedBy": "G…",
+  "evidence": [
+    {
+      "type": "external_reference",
+      "description": "Original project repository with earlier commit history.",
+      "reference": "https://example.org/original"
+    }
+  ]
+}
+```
+
+- `recordType` identifies the scan track (`content_scan` or `provenance_scan`).
+- `recordId` plus `contentHash` identify the affected record and asset.
+- `explanation` (20–1000 characters) and optional `evidence` items let the appellant supply their reasoning and supporting material.
+- The response is `201` with the created appeal/dispute record (`apl_…` ID) containing `status: "open"` and a `scanAppeal` metadata block.
+
+Appeals appear in the same moderation queue and audit trail as other content disputes. Operators attach evidence, update status, and resolve using the existing `/api/disputes/[id]/*` endpoints.
+
+### Track the decision
+
+Appellants and reviewers can poll the appeal status:
+
+```http
+GET /api/appeals/apl_1720000000_abc12
+```
+
+The response contains the current `status`, the final `decision` (`upheld`, `rejected`, `inconclusive`, or `dismissed`), `decisionSummary`, `resolvedAt`, and the `auditUrl` for the full decision history. Internal `reviewNotes` are not returned. Resolution is final and every decision is written to the append-only dispute audit trail.
+
+The public dispute form (`frontend/components/DisputeSubmissionForm.tsx`) also exposes the `false_positive_scan` trigger for reporters who start from `/report-issue`.
+
+---
+
 ## Related files
 
 | Path | Purpose |
@@ -248,6 +296,8 @@ For each dispute:
 | `frontend/app/api/disputes/[id]/evidence/route.ts` | POST attach evidence |
 | `frontend/app/api/disputes/[id]/resolve/route.ts` | POST resolve/dismiss |
 | `frontend/app/api/disputes/[id]/audit/route.ts` | GET audit trail |
+| `frontend/app/api/appeals/route.ts` | POST scan false-positive appeal |
+| `frontend/app/api/appeals/[id]/route.ts` | GET appeal status and decision |
 | `frontend/app/report-issue/page.tsx` | Public entry point (tabbed: bug report + dispute) |
 | `frontend/app/admin/moderation/page.tsx` | Admin moderation queue page |
 | `contracts/oracle/src/lib.rs` | On-chain provider dispute (`file_dispute`, `resolve_dispute`) |

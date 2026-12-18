@@ -1,5 +1,5 @@
 # Prometheus alert rules for the StellarVeriphy backend.
-# Runbooks: docs/operations/{health-checks,job-queue,data-retention,database-indexes,provider-outage-drill}.md
+# Runbooks: docs/operations/{health-checks,job-queue,data-retention,database-indexes,provider-outage-drill,abuse-detection}.md
 groups:
   - name: dependencies
     rules:
@@ -163,3 +163,22 @@ groups:
           summary: "Slow MongoDB {{ $labels.command }} on {{ $labels.collection }}"
           description: "Look for 'slow mongodb command' logs to get the query shape, then explain() it."
           runbook: docs/operations/database-indexes.md#observing-query-performance
+
+  - name: abuse-detection
+    rules:
+      - alert: PublicLookupScrapingSuspect
+        expr: sum by (pattern, tier) (increase(sv_abuse_detection_signals_total[5m])) > 5
+        labels: { severity: warning }
+        annotations:
+          summary: "Repeated public lookup pattern {{ $labels.pattern }} detected for {{ $labels.tier }} tier"
+          description: "Abuse detection flagged automated scraping or polling on public verification/certificate lookups. Responses are privacy-safe; review pattern metrics and logs (hashed identity prefix only). Thresholds are configurable via ABUSE_DETECTION_* environment variables."
+          runbook: docs/operations/abuse-detection.md
+
+      - alert: PublicLookupAbuseThrottling
+        expr: sum by (tier) (increase(sv_abuse_detection_lookups_total{outcome="throttled"}[5m])) > 20
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.tier }} public lookup requests are being throttled for suspected abuse"
+          description: "Sustained throttling indicates an active scraper or a client exceeding public lookup limits. Check whether a legitimate integration needs trusted-tier credentials or higher configurable limits."
+          runbook: docs/operations/abuse-detection.md

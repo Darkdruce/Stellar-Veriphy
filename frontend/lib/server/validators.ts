@@ -13,7 +13,12 @@ import {
   type ValidationResult,
 } from "@stellarveriphy/shared";
 import type { RegenerationReason } from "@/services/certificateRegenerationService";
-import type { DisputeEvidence, DisputeTrigger, EvidenceType } from "@/types/dispute";
+import type {
+  DisputeEvidence,
+  DisputeTrigger,
+  EvidenceType,
+  ScanAppealRecordType,
+} from "@/types/dispute";
 
 // Request validators for API routes, built from the shared field rules in
 // packages/shared/validation/fields.ts so wallet addresses, hashes and text
@@ -27,6 +32,7 @@ const DISPUTE_TRIGGERS: DisputeTrigger[] = [
   "creator_request",
   "duplicate_record",
   "identity_fraud",
+  "false_positive_scan",
   "other",
 ];
 
@@ -93,6 +99,51 @@ export function validateRaiseDispute(input: unknown): ValidationResult<RaiseDisp
     trigger: trigger!,
     summary: summary!,
     ...(reportedBy ? { reportedBy } : {}),
+    evidence,
+  }));
+}
+
+const SCAN_APPEAL_RECORD_TYPES: ScanAppealRecordType[] = [
+  "content_scan",
+  "provenance_scan",
+];
+
+export interface ScanAppealInput {
+  recordType: ScanAppealRecordType;
+  recordId: string;
+  scanRecordId?: string;
+  contentHash: string;
+  explanation: string;
+  submittedBy?: string;
+  evidence: Omit<DisputeEvidence, "id" | "attachedAt" | "attachedBy">[];
+}
+
+export function validateScanAppeal(input: unknown): ValidationResult<ScanAppealInput> {
+  const body = requireObject(input);
+  if (!body.ok) return body;
+  const value = body.value;
+  const errors: FieldError[] = [];
+
+  rejectUnknownFields(
+    value,
+    ["recordType", "recordId", "scanRecordId", "contentHash", "explanation", "submittedBy", "evidence"],
+    errors,
+  );
+  const recordType = enumField(value, "recordType", SCAN_APPEAL_RECORD_TYPES, { required: true }, errors);
+  const recordId = textField(value, "recordId", { required: true, maxLength: 200, singleLine: true }, errors);
+  const scanRecordId = textField(value, "scanRecordId", { maxLength: 200, singleLine: true }, errors);
+  const contentHash = sha256Field(value, "contentHash", { required: true }, errors);
+  const explanation = textField(value, "explanation", { required: true, minLength: 20, maxLength: 1000 }, errors);
+  const submittedBy = stellarAddressField(value, "submittedBy", {}, errors);
+  const evidence = evidenceList(value, errors);
+
+  return toValidationResult(errors, () => ({
+    recordType: recordType!,
+    recordId: recordId!,
+    ...(scanRecordId ? { scanRecordId } : {}),
+    contentHash: contentHash!,
+    explanation: explanation!,
+    ...(submittedBy ? { submittedBy } : {}),
     evidence,
   }));
 }

@@ -62,6 +62,11 @@ const TRIGGER_OPTIONS: { value: DisputeTrigger; label: string; description: stri
     description: "The creator address was spoofed or does not belong to the real creator.",
   },
   {
+    value: "false_positive_scan",
+    label: "False-positive scan",
+    description: "An automated content or provenance scan flagged this record incorrectly.",
+  },
+  {
     value: "other",
     label: "Other",
     description: "The issue does not fit any of the above categories.",

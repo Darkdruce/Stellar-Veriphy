@@ -59,7 +59,7 @@ Send `reason` on `PATCH` requests so the decision is explained in the trail:
 | `page`, `pageSize` | Pagination (`docs/api/pagination.md`). |
 | `verify=true` | Adds `integrity: { intact, entries, brokenAt? }`. |
 
-Results are newest first. Examples:
+Results are newest first. For independent hash-chain verification steps (including tamper and missing-entry cases), see [`signed-audit-log-verification.md`](signed-audit-log-verification.md). Examples:
 
 ```
 GET /api/admin/moderation/audit?actor=GABC…&from=2026-10-01T00:00:00Z
