@@ -12,12 +12,18 @@ This document provides step-by-step instructions for deploying the Provenance co
 
 The following environment variables must be set before deployment:
 
-- `STELLAR_NETWORK`: The network to deploy to (e.g., `testnet` or `futurenet`)
+- `STELLAR_NETWORK`: The network to deploy to (`testnet`, `futurenet`, `mainnet`, or `local`)
 - `STELLAR_ACCOUNT`: The address of the account that will deploy and initialize the contract
+- `ORACLE_CONTRACT_ID`: The Oracle contract ID used to initialize Provenance
 
 Optionally, you can set:
 
 - `STELLAR_SECRET_KEY`: The secret key of the deployment account (if not using `stellar config`)
+
+The deployment scripts run `node scripts/validate-contract-deploy-config.mjs provenance`
+before building or uploading. It validates the network, public key, and Oracle
+contract ID and reports all configuration problems before any deployment
+action.
 
 ## Deployment Steps
 
@@ -106,7 +112,8 @@ Do not proceed with deployment until every item on the checklist is complete and
 
 ```bash
 export STELLAR_NETWORK=testnet
-export STELLAR_ACCOUNT=GDG... (your public key)
+export STELLAR_ACCOUNT=G... # deployer's public key
+export ORACLE_CONTRACT_ID=C... # Oracle contract on testnet
 export STELLAR_SECRET_KEY=SB... (your secret key, optional if configured in stellar config)
 
 ./deploy.sh
