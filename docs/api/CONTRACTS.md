@@ -377,6 +377,122 @@ The report is stable, sorted JSON so successive runs can be diffed:
 - A clean run (`exit 0`) with an empty `missing`/`altered` set is the
   expected state before promoting an indexer deployment.
 
+## Deprecation Policy for Integration Contracts
+
+Public integration contracts — the exported function signatures, argument
+names and types, return types, error enums, event schemas, and storage keys
+documented in this reference — are versioned and governed by the following
+policy. The policy applies to `contracts/oracle`, `contracts/provenance`, and
+`contracts/registry`, and to the generated Soroban clients consumed by
+`docs/INTEGRATION_GUIDE.md`.
+
+### Stages
+
+Every breaking or behavior-changing contract change moves through three
+stages. A contract surface is never removed without first passing through
+`Deprecated`.
+
+| Stage          | Meaning                                                                                                   | Caller expectation                                                                 |
+| -------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `Supported`    | Current, documented surface. Receives bug fixes and security patches.                                    | Safe to build new integrations against.                                            |
+| `Deprecated`   | Still callable and still supported, but scheduled for removal. Announced in release notes and this file. | Existing integrations keep working; new integrations must use the replacement.    |
+| `Removed`      | No longer present in the deployed contract. Calls fail with a typed contract error.                       | Integrations must have migrated before the removal date.                           |
+
+### Notice and support windows
+
+| Change class                                        | Minimum notice before `Deprecated` | Minimum `Deprecated` support window | Removal allowed after |
+| --------------------------------------------------- | ---------------------------------- | ----------------------------------- | --------------------- |
+| Additive change (new function, optional arg, event) | None                               | N/A                                 | N/A                   |
+| Behavior change with identical signature            | 1 minor release                    | 1 minor release                     | 2 minor releases      |
+| Signature change or rename                          | 1 minor release                    | 2 minor releases                    | 3 minor releases      |
+| Removal of a public function or error variant       | 1 minor release                    | 2 minor releases                    | 3 minor releases      |
+| Storage key or event schema change                  | 1 minor release                    | 2 minor releases                    | 3 minor releases      |
+
+Notice is measured in published contract releases, not calendar time. A
+release is published when the updated WASM is deployed to testnet and the
+corresponding entry is added to this document. Security fixes may shorten the
+window, but the removal must still be announced in release notes and this file
+at least one release in advance.
+
+### Compatibility guarantees
+
+- **Additive changes are non-breaking.** New functions, new optional
+  parameters appended at the end of an argument list, and new event types may
+  ship in any release without deprecation.
+- **Existing signatures are stable while `Supported`.** Argument order, names,
+  and types do not change without entering `Deprecated` first.
+- **Error enums are append-only while `Supported`.** New variants may be added;
+  existing variants are not renumbered or removed without deprecation.
+- **Event schemas are additive.** New fields may be appended; existing fields
+  keep their names and types until the event type is `Removed`.
+- **Storage keys are not reused.** A deprecated key is never reassigned to a
+  different meaning, even after removal.
+- **Deprecated surfaces remain callable.** A `Deprecated` function must behave
+  exactly as documented until it is `Removed`; it may emit a
+  `deprecation_notice` event identifying the replacement.
+
+### Migration example
+
+Suppose `oracle.submit_request` is replaced by `oracle.submit_request_v2`,
+which adds a `deadline_ledger: u32` argument. The old function is marked
+`Deprecated` in release `v1.4.0` and scheduled for removal in `v1.7.0`.
+
+**Before (deprecated call):**
+
+```bash
+stellar contract invoke --id $ORACLE_ID --network testnet --source alice -- \
+  submit_request --storage-ref ipfs://bafy... \
+  --manifest-hash 9f86d081... \
+  --requester $ALICE_ADDRESS --priority Normal
+```
+
+```rust
+let request_id = client
+    .try_submit_request(&storage_ref, &manifest_hash, &requester, &Priority::Normal)?
+    .unwrap();
+```
+
+**After (migrated call):**
+
+```bash
+stellar contract invoke --id $ORACLE_ID --network testnet --source alice -- \
+  submit_request_v2 --storage-ref ipfs://bafy... \
+  --manifest-hash 9f86d081... \
+  --requester $ALICE_ADDRESS --priority Normal \
+  --deadline-ledger 1234567
+```
+
+```rust
+let request_id = client
+    .try_submit_request_v2(
+        &storage_ref,
+        &manifest_hash,
+        &requester,
+        &Priority::Normal,
+        &deadline_ledger,
+    )?
+    .unwrap();
+```
+
+Migration steps:
+
+1. Read the `Deprecated` entry in this document and the release notes to find
+   the replacement function and the earliest removal release.
+2. Switch call sites to the replacement, keeping the old path behind a feature
+   flag if you need a rollback window.
+3. Verify against testnet using the replay tooling in
+   [Event Replay Verification](#event-replay-verification) to confirm the new
+   path produces equivalent state.
+4. Remove the old call path before the removal release. After removal, calls to
+   the old function fail with a typed contract error.
+
+### Cross-references
+
+- Integration walkthroughs and client setup: `docs/INTEGRATION_GUIDE.md`.
+- Generated RustDoc for the current surface: run `pnpm docs:contracts`.
+- Deprecation announcements are recorded in this file under the affected
+  contract section and in the release notes for each published version.
+
 ## Error Handling
 
 Contract-defined failures use `#[contracterror]` enums such as `Error` and

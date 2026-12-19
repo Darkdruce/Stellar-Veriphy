@@ -214,7 +214,93 @@ certificate lookup or verification endpoint.
 | Verification remains pending | Inspect provider availability, request TTL, and provider suspension state.        |
 | RustDoc generation fails     | Fix malformed Rust source before running `pnpm docs:contracts`.                   |
 
-## 10. Production Checklist
+## 10. Integration Sandbox
+
+Use the sandbox to exercise your integration end to end without touching
+production records. The sandbox is a separate deployment with its own API
+base URL, database, contract IDs, and provider keys.
+
+### 10.1 Sandbox Setup
+
+1. Request sandbox credentials from the StellarVeriphy integrations team. You
+   receive a sandbox API key and a sandbox service wallet address.
+2. Point your client at the sandbox endpoints. Never reuse production keys.
+
+| Setting            | Sandbox value                                     |
+| ------------------ | ------------------------------------------------- |
+| API base URL       | `https://sandbox-api.stellarveriphy.example`      |
+| API docs           | `https://sandbox-api.stellarveriphy.example/docs` |
+| Stellar network    | `testnet`                                         |
+| Oracle contract    | `$SANDBOX_ORACLE_ID`                              |
+| Provenance contract| `$SANDBOX_PROVENANCE_ID`                          |
+| Registry contract  | `$SANDBOX_REGISTRY_ID`                            |
+
+```bash
+export STELLARVERIPHY_API_URL="https://sandbox-api.stellarveriphy.example"
+export STELLARVERIPHY_API_TOKEN="<sandbox-api-key>"
+export SANDBOX_ORACLE_ID="<sandbox-oracle-contract-id>"
+export SANDBOX_PROVENANCE_ID="<sandbox-provenance-contract-id>"
+export SANDBOX_REGISTRY_ID="<sandbox-registry-contract-id>"
+```
+
+### 10.2 Data Boundaries
+
+- Sandbox requests, manifests, certificates, and provider attestations are
+  stored in a dedicated sandbox database and are never replicated to
+  production.
+- Sandbox certificates are minted on `testnet` only and are not resolvable by
+  production lookup endpoints.
+- Sandbox API keys are scoped to the sandbox deployment and are rejected by
+  production.
+- Sandbox records are purged automatically 30 days after creation. You can
+  request an earlier purge of your own records by contacting the integrations
+  team with your sandbox account ID.
+- Do not submit real user data, production secrets, or personal information to
+  the sandbox.
+
+### 10.3 Example Verification Flow
+
+The following flow submits a manifest, polls until verification completes, and
+verifies the resulting certificate.
+
+```ts
+const apiBaseUrl = process.env.STELLARVERIPHY_API_URL!;
+const token = process.env.STELLARVERIPHY_API_TOKEN!;
+
+// 1. Submit a manifest.
+const submitted = await submitVerification(apiBaseUrl, token, {
+  contentHash: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  creator: process.env.SANDBOX_SERVICE_WALLET!,
+  timestamp: new Date().toISOString(),
+  metadata: { title: "Sandbox asset", storageRef: "ipfs://bafy-sandbox" },
+});
+
+// 2. Poll until the request reaches a terminal state.
+const result = await waitForVerification(apiBaseUrl, submitted.id);
+
+if (result.status !== "verified") {
+  throw new Error(`Sandbox verification ended with status ${result.status}`);
+}
+
+// 3. Fetch and verify the certificate.
+const certificateResponse = await fetch(
+  `${apiBaseUrl}/api/certificates/${encodeURIComponent(result.certificateId!)}`,
+  { headers: { authorization: `Bearer ${token}` } },
+);
+
+if (!certificateResponse.ok) {
+  throw await toIntegrationError(certificateResponse);
+}
+
+const certificate = await certificateResponse.json();
+console.log("Sandbox certificate verified:", certificate.id);
+```
+
+Expected outcome: the submission returns `status: "pending"`, polling returns
+`status: "verified"` with a `certificateId`, and the certificate lookup returns
+the certificate minted on `testnet` with the manifest hash you submitted.
+
+## 11. Production Checklist
 
 - Pin deployed contract IDs per network in configuration.
 - Log request IDs and certificate IDs together.
