@@ -140,6 +140,8 @@ CSS transitions applied during theme switches:
 }
 ```
 
+These transitions are automatically disabled when the user prefers reduced motion (see [Reduced Motion Audit](#reduced-motion-audit)).
+
 ### 5. No Flash Prevention
 
 Script in `layout.tsx` runs before React hydration:
@@ -193,7 +195,44 @@ The dark mode implementation follows accessibility best practices:
 2. **System Integration**: Respects user's OS-level preference
 3. **ARIA Labels**: Theme toggle has descriptive labels
 4. **Focus States**: Visible focus indicators in both themes
-5. **Reduced Motion**: Respects `prefers-reduced-motion` setting
+5. **Reduced Motion**: Respects `prefers-reduced-motion` setting (see [Reduced Motion Audit](#reduced-motion-audit))
+
+## Reduced Motion Audit
+
+An application-wide audit was performed to identify motion that should respect the user's `prefers-reduced-motion` preference and to align it with the existing UI patterns.
+
+### Shared Motion Policy
+
+- All motion is opt-in via CSS media queries: animations and transitions are only applied when `prefers-reduced-motion: no-preference` is active, or are explicitly neutralized under `prefers-reduced-motion: reduce`.
+- The global rule in `globals.css` reduces animation/transition durations to near-zero for all elements under `prefers-reduced-motion: reduce`, providing a safety net for any component that does not opt in explicitly.
+- Motion is never the sole carrier of meaning; state changes remain perceivable without animation.
+- New animated interactions must follow the same pattern: wrap motion in `motion-safe:` (Tailwind) or a `@media (prefers-reduced-motion: no-preference)` block, and provide a reduced-motion fallback.
+
+### Audited Interactions
+
+| Interaction | Location | Reduced-motion behavior |
+| --- | --- | --- |
+| Theme transitions | `globals.css` (`.theme-transition *`) | Transition durations collapsed to `0.01ms`; theme switches apply instantly |
+| Modals and dialogs | Modal/dialog components | Fade/scale animations disabled; content appears immediately |
+| Toasts and notifications | Toast/notification components | Slide/fade animations disabled; toasts appear and dismiss without motion |
+| Hover effects | Buttons, cards, links, theme toggle | Transform/scale/rotate hover effects disabled; color and focus states retained |
+| Smooth scrolling | Global scroll behavior | `scroll-behavior: smooth` is overridden to `auto` |
+| Loading states | Spinners/skeletons | Continuous animations reduced to static or minimal indicators |
+
+### Focused Test Coverage
+
+A focused test suite (`frontend/__tests__/reduced-motion.test.ts`) verifies the shared interaction patterns:
+
+- Asserts the global `prefers-reduced-motion: reduce` rule in `globals.css` neutralizes transitions and animations.
+- Asserts smooth scrolling is disabled under reduced motion.
+- Asserts the theme transition class does not animate under reduced motion.
+- Asserts shared components (modals, toasts, hover effects) gate their motion behind `motion-safe:` / `prefers-reduced-motion: no-preference` rather than animating unconditionally.
+
+Run it with:
+
+```bash
+npm test -- reduced-motion
+```
 
 ## Testing Dark Mode
 
@@ -212,6 +251,8 @@ Chrome DevTools can simulate color schemes:
 2. Open Command Palette (Cmd/Ctrl + Shift + P)
 3. Type "Show Rendering"
 4. Select "Emulate CSS media feature prefers-color-scheme"
+
+To verify reduced motion, emulate the `prefers-reduced-motion` media feature (set it to `reduce`) and confirm that theme transitions, modals, toasts, hover effects, and smooth scrolling no longer animate.
 
 ## Customization
 
@@ -307,3 +348,4 @@ Potential improvements for the theme system:
 - `/frontend/app/globals.css` - Color definitions and transitions
 - `/frontend/app/layout.tsx` - Theme initialization script
 - `/frontend/tailwind.config.ts` - Tailwind dark mode configuration
+- `/frontend/__tests__/reduced-motion.test.ts` - Focused reduced-motion audit test

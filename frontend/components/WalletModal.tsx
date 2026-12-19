@@ -7,16 +7,29 @@
  * all rendering to the new multi-wallet WalletSelector component.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useToastHelpers } from "@/components/ToastProvider";
 import { WalletSelector } from "@/components/wallet/WalletSelector";
 import { useWallet } from "@/context/WalletContext";
+import { useDialogFocusReturn } from "@/lib/accessibility/dialogFocusReturn";
 
 export function WalletModal() {
   const { connected, publicKey, walletType, disconnect } = useWallet();
   const { success: showSuccess } = useToastHelpers();
   const [selectorOpen, setSelectorOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const { captureTrigger, restoreFocus } = useDialogFocusReturn();
+
+  const openSelector = (event: React.MouseEvent<HTMLButtonElement>) => {
+    captureTrigger(event.currentTarget);
+    setSelectorOpen(true);
+  };
+
+  const closeSelector = () => {
+    setSelectorOpen(false);
+    restoreFocus();
+  };
 
   const handleDisconnect = () => {
     disconnect();
@@ -40,14 +53,15 @@ export function WalletModal() {
             </div>
             <div className="flex gap-2">
               <button
-                onClick={() => setSelectorOpen(true)}
-                className="flex-1 px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded transition-colors text-sm"
+                ref={triggerRef}
+                onClick={openSelector}
+                className="flex-1 px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded transition-colors motion-reduce:transition-none text-sm"
               >
                 Switch Wallet
               </button>
               <button
                 onClick={handleDisconnect}
-                className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded transition-colors text-sm"
+                className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded transition-colors motion-reduce:transition-none text-sm"
               >
                 Disconnect
               </button>
@@ -55,15 +69,16 @@ export function WalletModal() {
           </div>
         ) : (
           <button
-            onClick={() => setSelectorOpen(true)}
-            className="w-full px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors"
+            ref={triggerRef}
+            onClick={openSelector}
+            className="w-full px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors motion-reduce:transition-none"
           >
             Connect Wallet
           </button>
         )}
       </div>
 
-      <WalletSelector open={selectorOpen} onClose={() => setSelectorOpen(false)} />
+      <WalletSelector open={selectorOpen} onClose={closeSelector} />
     </>
   );
 }

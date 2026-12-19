@@ -10,7 +10,7 @@ import {
   validateUploadMetadata,
   type VerificationJobView,
 } from "@stellarveriphy/shared";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useFileHash } from "@/hooks/useFileHash";
@@ -54,6 +54,34 @@ const ACCEPT = Object.entries(SUPPORTED_MEDIA_TYPES)
   .join(",");
 const DRAFT_KEY = "stellar-veriphy:certificate-upload-draft:v1";
 const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+// Progress milestones (in percent) that are worth announcing to assistive tech.
+const PROGRESS_MILESTONES = [25, 50, 75, 100];
+
+// Shared polite live region used to announce meaningful async state changes.
+function useAnnouncer() {
+  const [message, setMessage] = useState("");
+  const lastMessage = useRef("");
+  const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const announce = useCallback((text: string) => {
+    if (!text || text === lastMessage.current) return;
+    lastMessage.current = text;
+    // Clear first so repeated identical messages are still announced by screen readers.
+    setMessage("");
+    if (clearTimer.current) clearTimeout(clearTimer.current);
+    clearTimer.current = setTimeout(() => setMessage(text), 50);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (clearTimer.current) clearTimeout(clearTimer.current);
+    },
+    []
+  );
+
+  return { message, announce };
+}
 
 // Component to show draft autosave status
 function DraftStatus() {
@@ -218,6 +246,91 @@ export function UploadForm() {
   const [restartUpload, setRestartUpload] = useState(false);
   const hashState = useFileHash(file);
   const { jobs } = useJobStatuses(submitted ? [submitted.id] : []);
+  const { message: announcement, announce } = useAnnouncer();
+  const announcedMilestones = useRef<Set<number>>(new Set());
+  const announcedHashDone = useRef(false);
+  const announcedHashError = useRef(false);
+  const announcedUploadStart = useRef(false);
+  const announcedUploadComplete = useRef(false);
+  const announcedSubmitted = useRef(false);
+  const announcedServerError = useRef<string | null>(null);
+  const announcedResumable = useRef<string | null>(null);
+
+  // Announce meaningful hash state changes (not every render).
+  useEffect(() => {
+    if (hashState.status === "done" && !announcedHashDone.current) {
+      announcedHashDone.current = true;
+      announcedHashError.current = false;
+      announce("File hash computed.");
+    } else if (hashState.status === "error" && !announcedHashError.current) {
+      announcedHashError.current = true;
+      announcedHashDone.current = false;
+      announce(`File hashing failed. ${hashState.message}`);
+    } else if (hashState.status === "hashing") {
+      announcedHashDone.current = false;
+      announcedHashError.current = false;
+    }
+  }, [announce, hashState]);
+
+  // Announce upload start, milestone progress, and completion without spamming ticks.
+  useEffect(() => {
+    if (!submitting) {
+      announcedUploadStart.current = false;
+      announcedUploadComplete.current = false;
+      announcedMilestones.current = new Set();
+      return;
+    }
+    if (!uploadSession) return;
+    if (!announcedUploadStart.current) {
+      announcedUploadStart.current = true;
+      announce("Upload started.");
+    }
+    for (const milestone of PROGRESS_MILESTONES) {
+      if (uploadSession.progress >= milestone && !announcedMilestones.current.has(milestone)) {
+        announcedMilestones.current.add(milestone);
+        announce(`Upload ${milestone}% complete.`);
+      }
+    }
+    if (uploadSession.status === "completed" && !announcedUploadComplete.current) {
+      announcedUploadComplete.current = true;
+      announce("Upload complete.");
+    }
+  }, [announce, submitting, uploadSession]);
+
+  // Announce when a resumable session is detected for the selected file.
+  useEffect(() => {
+    if (!resumable) {
+      announcedResumable.current = null;
+      return;
+    }
+    const key = `${resumable.id}:${resumable.status}`;
+    if (announcedResumable.current === key) return;
+    announcedResumable.current = key;
+    announce(
+      resumable.status === "expired"
+        ? "An earlier upload of this file has expired and will start over."
+        : `An earlier upload of this file stopped at ${resumable.progress}%.`
+    );
+  }, [announce, resumable]);
+
+  // Announce submission completion and server errors once per occurrence.
+  useEffect(() => {
+    if (submitted && !announcedSubmitted.current) {
+      announcedSubmitted.current = true;
+      announce("Submitted for verification.");
+    }
+  }, [announce, submitted]);
+
+  useEffect(() => {
+    if (!serverError) {
+      announcedServerError.current = null;
+      return;
+    }
+    const key = `${serverError.httpStatus}:${serverError.message}`;
+    if (announcedServerError.current === key) return;
+    announcedServerError.current = key;
+    announce(`Submission failed. ${serverError.message}`);
+  }, [announce, serverError]);
 
   useEffect(() => {
     try {
@@ -436,6 +549,9 @@ export function UploadForm() {
     const job = jobs[submitted.id] ?? submitted;
     return (
       <section className="card">
+        <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {announcement}
+        </div>
         <h2>Submitted for verification</h2>
         {file && (
           <MediaSnapshotPreview
@@ -483,6 +599,9 @@ export function UploadForm() {
       noValidate
       className="form pb-24 sm:pb-20"
     >
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {announcement}
+      </div>
       {/* Transient failure (network, 5xx, rate limit): one-click resubmit; the draft is kept */}
       {serverError &&
         serverError.isRetryable &&

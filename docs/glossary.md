@@ -465,6 +465,13 @@ The number of ledgers that must pass after a proposal is created before it can b
 
 ## Frontend and integration
 
+**Date and time formatting**
+Shared rules for displaying timestamps in verification and provenance views, implemented by a single formatting helper so every view renders dates the same way.
+
+- **Source timestamps.** On-chain values (`ProvenanceCert.timestamp`, `revocation_timestamp`, `expires_at`, ledger timestamps) are Unix epoch seconds and are always interpreted as UTC. Application timestamps (manifest `timestamp`, API responses) are ISO 8601 date-times with an explicit offset and are converted to UTC before formatting.
+- **Display policy.** Timestamps are normalized to UTC and rendered in the user's locale using the browser/ICU locale (e.g. `Intl.DateTimeFormat`), with the timezone shown explicitly so a value is never ambiguous. Relative times ("2 hours ago") may be used as a secondary label but never replace the absolute timestamp. Ledger timestamps are labelled as ledger time to distinguish them from wall-clock application timestamps.
+- **Fallback behavior.** Missing timestamps (`null`, `undefined`, empty string) render as an em dash (`—`) with an accessible "not available" label. Invalid or unparseable timestamps (non-numeric, out-of-range, or failing date parsing) render as "Invalid date" rather than a raw value or a silently wrong date. Neither case throws; both are covered by tests.
+
 **Certificate viewer**
 A planned frontend page that displays a `ProvenanceCert` by ID — storage reference, manifest hash, attestation hash, creator address, and timestamp. Not yet implemented in the UI; certificates are currently viewable via `stellar contract invoke` or a block explorer.
 

@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   buildShareableVerificationUrl,
   type VerificationAccessMode,
   type StakeholderRole,
 } from "@/lib/shareableUrl";
+import { useDialogFocusReturn } from "@/hooks/useDialogFocusReturn";
 
 interface ShareVerificationModalProps {
   recordId: string;
@@ -23,6 +24,9 @@ export function ShareVerificationModal({
   const [mode, setMode] = useState<VerificationAccessMode>("public");
   const [role, setRole] = useState<StakeholderRole>("client");
   const [copied, setCopied] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useDialogFocusReturn(isOpen, dialogRef, onClose);
 
   if (!isOpen) return null;
 
@@ -52,7 +56,11 @@ export function ShareVerificationModal({
       aria-modal="true"
       aria-labelledby="share-modal-title"
     >
-      <div className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl dark:bg-gray-900 border border-gray-200 dark:border-gray-800">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl dark:bg-gray-900 border border-gray-200 dark:border-gray-800 motion-safe:transition motion-safe:duration-200 motion-reduce:transition-none"
+      >
         <div className="flex items-center justify-between pb-3 border-b border-gray-100 dark:border-gray-800">
           <h2 id="share-modal-title" className="text-lg font-semibold text-gray-900 dark:text-white">
             Share Verification Proof
@@ -81,7 +89,7 @@ export function ShareVerificationModal({
             <button
               type="button"
               onClick={() => setMode("public")}
-              className={`p-3 text-left rounded-lg border text-sm font-medium transition ${
+              className={`p-3 text-left rounded-lg border text-sm font-medium motion-safe:transition motion-reduce:transition-none ${
                 mode === "public"
                   ? "border-indigo-600 bg-indigo-50/50 text-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200 dark:border-indigo-500"
                   : "border-gray-200 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800"
@@ -96,7 +104,7 @@ export function ShareVerificationModal({
             <button
               type="button"
               onClick={() => setMode("authenticated")}
-              className={`p-3 text-left rounded-lg border text-sm font-medium transition ${
+              className={`p-3 text-left rounded-lg border text-sm font-medium motion-safe:transition motion-reduce:transition-none ${
                 mode === "authenticated"
                   ? "border-indigo-600 bg-indigo-50/50 text-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200 dark:border-indigo-500"
                   : "border-gray-200 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800"
@@ -121,7 +129,7 @@ export function ShareVerificationModal({
                 key={r}
                 type="button"
                 onClick={() => setRole(r)}
-                className={`px-3 py-1.5 text-xs rounded-full border capitalize transition ${
+                className={`px-3 py-1.5 text-xs rounded-full border capitalize motion-safe:transition motion-reduce:transition-none ${
                   role === r
                     ? "border-indigo-600 bg-indigo-600 text-white"
                     : "border-gray-200 text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300"
@@ -148,7 +156,7 @@ export function ShareVerificationModal({
             <button
               type="button"
               onClick={handleCopy}
-              className="inline-flex items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-500 focus:ring-2 focus:ring-indigo-600"
+              className="inline-flex items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-500 focus:ring-2 focus:ring-indigo-600 motion-safe:transition motion-reduce:transition-none"
             >
               {copied ? "Copied!" : "Copy Link"}
             </button>
@@ -159,7 +167,7 @@ export function ShareVerificationModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg px-4 py-2 text-xs font-medium text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+            className="rounded-lg px-4 py-2 text-xs font-medium text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800 motion-safe:transition motion-reduce:transition-none"
           >
             Done
           </button>

@@ -333,6 +333,29 @@ button.link { border: 0; background: none; color: var(--accent); padding: 0; tex
     animation-delay: calc(var(--index) * 150ms);
   }
 
+  /* Motion-safe helpers for shared interaction patterns */
+  .motion-safe {
+    transition-property: transform, opacity, background-color, border-color, color;
+    transition-duration: 200ms;
+    transition-timing-function: ease-out;
+  }
+
+  .motion-safe-hover {
+    transition: transform 200ms ease-out, opacity 200ms ease-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .motion-safe,
+    .motion-safe-hover {
+      transition: none !important;
+    }
+
+    .motion-safe-hover:hover,
+    .motion-safe-hover:focus-visible {
+      transform: none !important;
+    }
+  }
+
   /* Responsive grid utilities */
   .grid-responsive {
     @apply grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6 md:gap-8;
@@ -433,6 +456,41 @@ button.link { border: 0; background: none; color: var(--accent); padding: 0; tex
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+
+  /* Explicitly neutralize shared animated interaction patterns */
+  html,
+  body {
+    scroll-behavior: auto !important;
+  }
+
+  .slide-in-from-bottom-5,
+  .animate-in {
+    animation: none !important;
+  }
+
+  .theme-transition,
+  .theme-transition *,
+  .theme-transition *::before,
+  .theme-transition *::after {
+    transition: none !important;
+  }
+
+  .hover-lift,
+  .hover-lift:hover,
+  .hover-lift:focus-visible {
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .motion-safe,
+  .motion-safe-hover {
+    transition: none !important;
+  }
+
+  .motion-safe-hover:hover,
+  .motion-safe-hover:focus-visible {
+    transform: none !important;
   }
 }
 

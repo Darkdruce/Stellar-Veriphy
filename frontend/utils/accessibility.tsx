@@ -4,19 +4,64 @@
  * Accessibility utilities for the Stellar-Veriphy application
  */
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 /**
  * Hook to manage focus for accessibility
  */
 export function useFocusManager() {
   const focusableElements = useRef<(HTMLElement | null)[]>([]);
+  const previouslyFocusedElement = useRef<HTMLElement | null>(null);
+  const isFocusTrapped = useRef(false);
+
+  /**
+   * Capture the currently focused element (typically the dialog trigger)
+   * so focus can be restored when the dialog closes.
+   */
+  const captureFocus = (element?: HTMLElement | null) => {
+    const active = element ?? (document.activeElement as HTMLElement | null);
+    if (active && active !== document.body) {
+      previouslyFocusedElement.current = active;
+    }
+  };
+
+  /**
+   * Restore focus to the element that was focused before the dialog opened.
+   * Falls back to the provided element, or the first focusable element in the
+   * container, when the original trigger is no longer available.
+   */
+  const restoreFocus = (fallback?: HTMLElement | null) => {
+    const target = previouslyFocusedElement.current;
+    previouslyFocusedElement.current = null;
+    isFocusTrapped.current = false;
+
+    if (target && document.contains(target) && typeof target.focus === "function") {
+      target.focus();
+      return;
+    }
+
+    if (fallback && document.contains(fallback) && typeof fallback.focus === "function") {
+      fallback.focus();
+    }
+  };
+
+  /**
+   * Handle dialog dismissal (confirm, cancel, or Escape) by restoring focus.
+   */
+  const handleDialogClose = (fallback?: HTMLElement | null) => {
+    restoreFocus(fallback);
+  };
 
   /**
    * Trap focus within a container element (for modals/dialogs)
    */
   const trapFocus = (element: HTMLElement | null) => {
     if (!element) return;
+
+    if (!isFocusTrapped.current) {
+      captureFocus();
+      isFocusTrapped.current = true;
+    }
 
     const focusable = element.querySelectorAll(
       'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
@@ -85,9 +130,142 @@ export function useFocusManager() {
     trapFocus,
     focusNext,
     focusPrevious,
+    captureFocus,
+    restoreFocus,
+    handleDialogClose,
     announceToScreenReader,
     generateId,
   };
+}
+
+/**
+ * Shared dialog focus management hook.
+ *
+ * Captures the trigger element when the dialog opens and restores focus to it
+ * when the dialog closes via confirm, cancel, or Escape.
+ */
+export function useDialogFocusManager(
+  isOpen: boolean,
+  dialogRef: React.RefObject<HTMLElement | null>,
+  onClose?: () => void
+) {
+  const triggerRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const active = document.activeElement as HTMLElement | null;
+    if (active && active !== document.body) {
+      triggerRef.current = active;
+    }
+
+    const dialog = dialogRef.current;
+    if (dialog) {
+      const focusable = dialog.querySelectorAll(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+      ) as NodeListOf<HTMLElement>;
+      if (focusable.length > 0) {
+        focusable[0]?.focus();
+      } else {
+        dialog.focus();
+      }
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose?.();
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isOpen, dialogRef, onClose]);
+
+  useEffect(() => {
+    if (isOpen) return;
+
+    const trigger = triggerRef.current;
+    triggerRef.current = null;
+    if (trigger && document.contains(trigger) && typeof trigger.focus === "function") {
+      trigger.focus();
+    }
+  }, [isOpen]);
+
+  const restoreFocus = useCallback(() => {
+    const trigger = triggerRef.current;
+    triggerRef.current = null;
+    if (trigger && document.contains(trigger) && typeof trigger.focus === "function") {
+      trigger.focus();
+    }
+  }, []);
+
+  return { restoreFocus };
+}
+
+/**
+ * Reusable polite live-region announcer with deduplication and throttling.
+ *
+ * Repeated identical messages within the throttle window are ignored so
+ * assistive technology users are not spammed by asynchronous updates.
+ */
+export function useAnnouncer(options?: { throttleMs?: number; priority?: "polite" | "assertive" }) {
+  const throttleMs = options?.throttleMs ?? 1500;
+  const priority = options?.priority ?? "polite";
+  const lastMessage = useRef<string>("");
+  const lastAnnouncedAt = useRef<number>(0);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+      }
+    };
+  }, []);
+
+  const announce = useCallback(
+    (message: string) => {
+      if (!message) return;
+      const now = Date.now();
+      if (message === lastMessage.current && now - lastAnnouncedAt.current < throttleMs) {
+        return;
+      }
+
+      lastMessage.current = message;
+      lastAnnouncedAt.current = now;
+
+      const announcementId = "screen-reader-announcement";
+      let announcementElement = document.getElementById(announcementId);
+
+      if (!announcementElement) {
+        announcementElement = document.createElement("div");
+        announcementElement.id = announcementId;
+        announcementElement.setAttribute("aria-live", priority);
+        announcementElement.setAttribute("aria-atomic", "true");
+        announcementElement.className = "sr-only";
+        document.body.appendChild(announcementElement);
+      } else {
+        announcementElement.setAttribute("aria-live", priority);
+      }
+
+      // Clear then set to ensure repeated announcements are picked up
+      announcementElement.textContent = "";
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+      }
+      timeoutRef.current = setTimeout(() => {
+        if (announcementElement) {
+          announcementElement.textContent = message;
+        }
+      }, 50);
+    },
+    [priority, throttleMs]
+  );
+
+  return { announce };
 }
 
 /**
@@ -184,13 +362,17 @@ export function AriaLiveRegion({
   priority = "polite",
   role = "status",
   className = "",
+  message,
 }: {
   priority?: "polite" | "assertive";
   role?: "status" | "alert" | "log" | "marquee" | "timer";
   className?: string;
+  message?: string;
 }) {
   return (
-    <div role={role} aria-live={priority} aria-atomic="true" className={`sr-only ${className}`} />
+    <div role={role} aria-live={priority} aria-atomic="true" className={`sr-only ${className}`}>
+      {message}
+    </div>
   );
 }
 

@@ -41,6 +41,7 @@ import { PHASE_LABEL } from "@/services/verificationStatusService";
 import { useVerificationStatus } from "@/src/hooks/useVerificationStatus";
 import { formatDateTime } from "@/utils/formatDateTime";
 import { VerificationStatusApiError } from "@/services/verificationStatusService";
+import { useAnnouncer } from "@/src/hooks/useAnnouncer";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -138,7 +139,7 @@ function ToastStack({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: number
         <div
           key={t.id}
           role="status"
-          className={`pointer-events-auto flex items-start gap-3 rounded-lg border px-4 py-3 text-sm shadow-lg backdrop-blur-sm transition-all duration-300 ${VARIANT_STYLES[t.variant]}`}
+          className={`pointer-events-auto flex items-start gap-3 rounded-lg border px-4 py-3 text-sm shadow-lg backdrop-blur-sm motion-safe:transition-all motion-safe:duration-300 motion-reduce:transition-none ${VARIANT_STYLES[t.variant]}`}
         >
           <span className="mt-0.5 shrink-0">
             {t.variant === "success"
@@ -183,7 +184,7 @@ function ProgressBar({ progress, variant }: { progress: number; variant: PhaseVa
       aria-valuemax={100}
     >
       <div
-        className={`h-full rounded-full transition-all duration-700 ease-out ${track[variant]}`}
+        className={`h-full rounded-full motion-safe:transition-all motion-safe:duration-700 motion-safe:ease-out motion-reduce:transition-none ${track[variant]}`}
         style={{ width: `${progress}%` }}
       />
     </div>
@@ -199,7 +200,8 @@ type StepState = "completed" | "active" | "upcoming";
 function StepIndicator({ state, icon }: { state: StepState; icon: string }) {
   const ring: Record<StepState, string> = {
     completed: "border-emerald-500 bg-emerald-900/50 text-emerald-400",
-    active: "border-blue-400 bg-blue-900/50 text-blue-300 animate-pulse",
+    active:
+      "border-blue-400 bg-blue-900/50 text-blue-300 motion-safe:animate-pulse motion-reduce:animate-none",
     upcoming: "border-slate-600 bg-slate-800 text-slate-500",
   };
   return (
@@ -279,6 +281,8 @@ export const VerificationStatusTracker = forwardRef<
 ) {
   const [toasts, dispatchToast] = useReducer(toastReducer, []);
   const toastTimeouts = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
+  const { announce } = useAnnouncer();
+  const lastAnnouncedRef = useRef<string | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [serviceError, setServiceError] = useState<string | null>(null);
@@ -317,6 +321,12 @@ export const VerificationStatusTracker = forwardRef<
     onStatusChange(s) {
       setServiceError(null);
       pushToast(s.message, PHASE_VARIANT[s.phase]);
+      // Announce meaningful phase changes once; skip repeated identical messages.
+      const announcement = `${PHASE_LABEL[s.phase]}: ${s.message}`;
+      if (lastAnnouncedRef.current !== announcement) {
+        lastAnnouncedRef.current = announcement;
+        announce(announcement);
+      }
     },
     onComplete(s) {
       onComplete?.(s);
@@ -328,9 +338,11 @@ export const VerificationStatusTracker = forwardRef<
         stop();
         setServiceError(err.message);
         pushToast("Verification service is temporarily unavailable.", "warning");
+        announce("Verification service is temporarily unavailable.");
         return;
       }
       pushToast(`Polling error: ${err.message}`, "error");
+      announce(`Verification polling error: ${err.message}`);
     },
   });
 
@@ -372,7 +384,7 @@ export const VerificationStatusTracker = forwardRef<
           <h3 className="font-semibold text-white text-base">Verification Status</h3>
           {isPolling && (
             <span className="flex items-center gap-1.5 text-xs text-blue-400">
-              <span className="inline-block w-2 h-2 rounded-full bg-blue-400 animate-ping" />
+              <span className="inline-block w-2 h-2 rounded-full bg-blue-400 motion-safe:animate-ping motion-reduce:animate-none" />
               Live
             </span>
           )}
