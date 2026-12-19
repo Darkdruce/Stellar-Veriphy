@@ -21,6 +21,39 @@ export interface ManifestValidationOptions {
   path?: string;
 }
 
+export interface ManifestExampleValidationResult extends ValidationResult<ContentManifest> {
+  // Human-readable description of where the example lives (e.g. "docs/manifest-schema.md#example-1").
+  location?: string;
+  // Field paths of every error, prefixed with the example location when provided.
+  errorPaths?: string[];
+}
+
+// Validates a parsed manifest example (e.g. from documentation) with the same rules as
+// runtime manifests. Errors are reported with the example location and offending field
+// so documentation checks can point readers at the exact problem.
+export function validateManifestExample(
+  input: unknown,
+  options: ManifestValidationOptions & { location?: string } = {},
+): ManifestExampleValidationResult {
+  const { location, ...validationOptions } = options;
+  const result = validateManifest(input, validationOptions);
+  if (result.ok) {
+    return location ? { ...result, location } : result;
+  }
+  const prefix = location ? `${location}: ` : "";
+  const errors = result.errors.map((error) => ({
+    ...error,
+    field: location ? `${location}#${error.field}` : error.field,
+    message: `${prefix}${error.message}`,
+  }));
+  return {
+    ok: false,
+    errors,
+    location,
+    errorPaths: result.errors.map((error) => error.field),
+  };
+}
+
 // Validates and normalizes a manifest. Used by the upload form before submission
 // and by the API before storage, so both sides enforce the same rules.
 export function validateManifest(
