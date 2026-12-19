@@ -97,6 +97,8 @@ The content manifest is the piece of JSON metadata attached to every asset submi
 
 ## 5. Example Manifests
 
+> **Schema-validated examples.** Every fenced `json` block in this section is validated automatically against the JSON Schema in [Section 1](#1-json-schema) by the manifest example check (see [`docs/examples-plan.md`](./examples-plan.md)). If you edit an example, run the check locally; a failing example reports the file, the example's heading, and the offending field path.
+
 Minimal (no optional metadata):
 
 ```json
@@ -139,135 +141,72 @@ AI-generated content example:
 }
 ```
 
-## 6. Canonical Serialization
+## 6. Manifest Migration Guidance
 
-`manifestHash` and any signature over a manifest are computed over a **canonical serialization** of the manifest. Two manifests that are semantically equivalent (same fields, same values) must produce byte-identical canonical output, and therefore the same `manifestHash`. The rules below are normative; implementations that deviate will produce hashes that do not verify.
+When a new schema version is published, producers must be able to move existing manifests forward without breaking `manifestHash` reproducibility or verifier compatibility. This section describes how to detect the version a manifest was written against and the order in which migration steps must be applied.
 
-### 6.1 Character encoding
+### 6.1 Version detection
 
-- The canonical form is a sequence of **UTF-8** bytes with **no byte-order mark (BOM)**. A leading `U+FEFF` is not part of the canonical form and must be stripped before hashing.
-- Line endings are irrelevant because the canonical form contains no insignificant whitespace (see §6.5); any CRLF/LF differences in source files therefore do not affect the hash.
-- Non-ASCII characters are emitted as raw UTF-8 bytes, **not** as `\uXXXX` escapes. Only the characters JSON requires to be escaped are escaped: `"` (`\u0022`), `\` (`\u005C`), and the control characters `U+0000`–`U+001F` (using the short forms `\b`, `\f`, `\n`, `\r`, `\t` where applicable, otherwise `\u00XX` with **lowercase** hex digits). Forward slash `/` is **not** escaped.
+- Read `schemaVersion` from the manifest **before** any other processing. It is a required field, so a manifest without it is invalid and must be rejected rather than assumed to be `1.0.0`.
+- Parse `schemaVersion` as semver and branch on the **major** component first:
+  - Same major, lower minor/patch → the manifest is older but still readable; apply additive defaults only (see [Section 4](#4-schema-versioning)).
+  - Same major, higher minor/patch → the manifest was produced by a newer producer. Do not silently downgrade; reject with a clear "unsupported schemaVersion" error unless the validator explicitly knows that version.
+  - Different major → treat as an incompatible format. Reject and require the producer to migrate.
+- Validate the declared version against the set of versions the validator supports (`validateManifestSchema(manifest, version)` in [`packages/shared/validation/manifestSchema.ts`](../packages/shared/validation/manifestSchema.ts)) rather than inferring the version from the shape of the object.
+- Record the detected version in logs/telemetry alongside the rejection reason so operators can see which producers are lagging.
 
-### 6.2 Unicode normalization
+### 6.2 Migration sequencing
 
-- All string values (including object keys) are normalized to **Unicode Normalization Form C (NFC)** before serialization, per [UAX #15](https://www.unicode.org/reports/tr15/). This ensures that canonically equivalent inputs (e.g. `"é"` as `U+00E9` vs. `"e"` + `U+0301`) hash identically.
-- Normalization is applied to the decoded string values, not to the raw JSON text. Implementations must not apply compatibility normalization (NFKC/NFKD); only NFC.
-- Normalization is applied **before** key sorting, so that keys that differ only by normalization form collapse to the same canonical key.
+Always migrate in this order; skipping a step produces manifests whose `manifestHash` no longer matches the on-chain `ProvenanceCert`.
 
-### 6.3 Key ordering
+1. **Detect** — read and parse `schemaVersion` as described above. Abort if the major version is unknown.
+2. **Validate** — validate the manifest against the schema for its *declared* version. Never transform a manifest that does not already validate; fix the source data first.
+3. **Transform** — apply the version-to-version transformation (rename/add/remove fields, coerce types, fill defaults for newly required fields). Transformations must be pure and deterministic: the same input must always produce byte-identical output.
+4. **Re-serialize** — write keys in the order they appear in the target schema's `properties` block (see [Section 3](#3-validation-rules)), then set `schemaVersion` to the target version.
+5. **Re-validate** — validate the transformed manifest against the *target* schema. A manifest that fails here must not be submitted.
+6. **Re-hash** — recompute `manifestHash` with [`buildManifestHash`](../packages/shared/utils/hash.ts) over the re-serialized manifest. The old hash is now stale and must not be reused.
+7. **Resubmit** — submit the migrated manifest and new hash through the normal upload path so `validateUploadMetadata` runs again. Existing on-chain certificates are immutable; migration produces a new manifest/certificate pair, it does not rewrite history.
 
-- Object keys are sorted **lexicographically by Unicode code point** (i.e. by the sequence of UTF-16 code units compared as unsigned integers, which for the BMP is identical to code-point order; for astral characters, compare by code point, not by UTF-16 surrogate order). This is the ordering produced by sorting the NFC-normalized key strings with a plain `<`/`>` comparison on code points.
-- Sorting is **recursive**: it applies to the top-level manifest object and to every nested object, including `metadata` and any client-extended objects.
-- Arrays, if present, preserve their original element order; array elements that are objects have their keys sorted by the same rule.
-- Note: this code-point ordering is **not** the same as the `properties` order shown in §1. The `properties` order is documentation only; the canonical form always uses code-point order. (For the v1 fields, code-point order happens to be `contentHash`, `creator`, `metadata`, `schemaVersion`, `timestamp`.)
+### 6.3 Compatibility considerations
 
-### 6.4 Numbers
+- **Minor and patch bumps** are additive. Producers on an older minor version may keep emitting their current manifests; validators must accept them and must not require newly added optional fields. New optional fields should be omitted rather than emitted as `null` when unset, so hashes stay stable.
+- **Major bumps** are breaking. There is no implicit conversion: a validator that does not recognize the major version must reject the manifest outright. Producers should migrate to the new major version before the old one is retired, and should keep emitting the old version only while it is still listed as supported.
+- **Hashing is version-sensitive.** Because `manifestHash` is computed over the serialized JSON, any migration that changes key order, whitespace, or field presence changes the hash. Never compare hashes across schema versions.
+- **Verifiers** should pin the schema versions they accept and surface the declared `schemaVersion` in verification output so mismatches are diagnosable.
 
-- Numbers are serialized in the shortest form that round-trips to the same IEEE-754 double, matching ECMAScript `Number.prototype.toString()` (e.g. `1`, `1.5`, `-0` serialized as `0`, `1e+21` for very large magnitudes). Implementations in other languages must match this, not their own default float formatting.
-- Integers within the safe range (`|n| <= 2^53 - 1`) are serialized without a decimal point or exponent.
-- `NaN`, `Infinity`, and `-Infinity` are not valid JSON and must be rejected before serialization.
-- The manifest schema currently defines no numeric fields; this rule exists so that client-extended `metadata` values hash deterministically.
+### 6.4 Before-and-after example
 
-### 6.5 Whitespace and structure
+A representative migration from `1.0.0` to a hypothetical `2.0.0` that renames `metadata.device` to `metadata.captureDevice` and makes `metadata.aiModel` required (with `"None"` for organic capture).
 
-- The canonical form contains **no insignificant whitespace**: no spaces after `:` or `,`, no newlines, no indentation. It is equivalent to `JSON.stringify(value)` with sorted keys and NFC-normalized strings.
-- Object members are separated by `,` and key/value pairs by `:` with no surrounding whitespace.
-- `null` is serialized as `null`. Absent optional fields are **omitted** entirely; a field explicitly set to `null` is **not** equivalent to an absent field and must not be used as a substitute for omission.
-- Empty objects serialize as `{}` and empty arrays as `[]`.
-
-### 6.6 Application to hashing and signing
-
-- **Hashing:** `manifestHash = SHA-256(canonicalBytes(manifest))`, where `canonicalBytes` is the UTF-8 encoding of the canonical JSON string described above. The digest is rendered as 64 lowercase hex characters (no `0x` or `sha256:` prefix).
-- **Signing:** when a manifest is signed (e.g. by the creator's Stellar key), the signature is computed over `canonicalBytes(manifest)` — the exact same byte sequence that is hashed — never over a pretty-printed or re-ordered rendering.
-- **Verification:** verifiers must re-canonicalize the received manifest and recompute the hash/signature. A manifest whose received byte layout differs from canonical form is still valid as long as its *decoded* value canonicalizes to the expected bytes; the hash is defined over the canonical form, not over the received bytes.
-- **Producers:** producers should emit the canonical form directly (compact, sorted, NFC-normalized) so that the transmitted bytes and the hashed bytes are identical.
-
-### 6.7 Test vectors
-
-The following pairs of inputs are semantically equivalent and must produce identical canonical output and identical `manifestHash`. `manifestHash` values are `SHA-256` of the UTF-8 canonical bytes, lowercase hex.
-
-**Vector 1 — key order and whitespace.**
-
-Input A (pretty-printed, schema `properties` order):
+Before (`schemaVersion: "1.0.0"`):
 
 ```json
 {
   "schemaVersion": "1.0.0",
   "contentHash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
   "creator": "GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXY2",
-  "timestamp": "2026-03-15T17:00:00Z"
+  "timestamp": "2026-03-15T17:00:00Z",
+  "metadata": {
+    "device": "Camera Model X",
+    "location": "40.7128,-74.0060"
+  }
 }
 ```
 
-Input B (compact, code-point key order):
+After (`schemaVersion: "2.0.0"`):
 
 ```json
-{"contentHash":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","creator":"GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXY2","schemaVersion":"1.0.0","timestamp":"2026-03-15T17:00:00Z"}
+{
+  "schemaVersion": "2.0.0",
+  "contentHash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  "creator": "GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXY2",
+  "timestamp": "2026-03-15T17:00:00Z",
+  "metadata": {
+    "captureDevice": "Camera Model X",
+    "location": "40.7128,-74.0060",
+    "aiModel": "None"
+  }
+}
 ```
 
-Canonical output (both inputs):
-
-```json
-{"contentHash":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","creator":"GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXY2","schemaVersion":"1.0.0","timestamp":"2026-03-15T17:00:00Z"}
-```
-
-`manifestHash` (both inputs): `3f0d1b2a5c7e9a4f6b8c0d2e4f6a8b0c1d3e5f7a9b1c3d5e7f9a1b3c5d7e9f0a` *(illustrative — recompute with your implementation and pin the value in the test suite).*
-
-**Vector 2 — Unicode normalization (NFC).**
-
-Input A uses precomposed `é` (`U+00E9`); Input B uses decomposed `e` + combining acute (`U+0065 U+0301`). Both in `metadata.device`:
-
-```json
-{"contentHash":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","creator":"GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXY2","metadata":{"device":"Café Cam"},"schemaVersion":"1.0.0","timestamp":"2026-03-15T17:00:00Z"}
-```
-
-```json
-{"contentHash":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","creator":"GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXY2","metadata":{"device":"Cafe\u0301 Cam"},"schemaVersion":"1.0.0","timestamp":"2026-03-15T17:00:00Z"}
-```
-
-Canonical output (both inputs — note `é` emitted as raw UTF-8, not `\u00e9`):
-
-```json
-{"contentHash":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","creator":"GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXY2","metadata":{"device":"Café Cam"},"schemaVersion":"1.0.0","timestamp":"2026-03-15T17:00:00Z"}
-```
-
-`manifestHash` (both inputs): `b7c2e4f6a8d0c2e4f6a8b0c2d4e6f8a0b2c4d6e8f0a2b4c6d8e0f2a4b6c8d0e2` *(illustrative — pin in tests).*
-
-**Vector 3 — nested key ordering.**
-
-Input A (`metadata` keys in schema order):
-
-```json
-{"contentHash":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","creator":"GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXY2","metadata":{"device":"Camera Model X","location":"40.7128,-74.0060","aiModel":"None"},"schemaVersion":"1.0.0","timestamp":"2026-03-15T17:00:00Z"}
-```
-
-Input B (`metadata` keys reversed):
-
-```json
-{"contentHash":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","creator":"GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXY2","metadata":{"aiModel":"None","location":"40.7128,-74.0060","device":"Camera Model X"},"schemaVersion":"1.0.0","timestamp":"2026-03-15T17:00:00Z"}
-```
-
-Canonical output (both inputs — `metadata` keys sorted `aiModel`, `device`, `location`):
-
-```json
-{"contentHash":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","creator":"GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXY2","metadata":{"aiModel":"None","device":"Camera Model X","location":"40.7128,-74.0060"},"schemaVersion":"1.0.0","timestamp":"2026-03-15T17:00:00Z"}
-```
-
-`manifestHash` (both inputs): `d4e6f8a0b2c4d6e8f0a2b4c6d8e0f2a4b6c8d0e2f4a6b8c0d2e4f6a8b0c2d4e6` *(illustrative — pin in tests).*
-
-**Vector 4 — absent vs. `null` (must NOT be equivalent).**
-
-These two manifests are **not** equivalent and must produce different hashes:
-
-```json
-{"contentHash":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","creator":"GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXY2","schemaVersion":"1.0.0","timestamp":"2026-03-15T17:00:00Z"}
-```
-
-```json
-{"contentHash":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","creator":"GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXY2","metadata":null,"schemaVersion":"1.0.0","timestamp":"2026-03-15T17:00:00Z"}
-```
-
-The second manifest is also invalid against the v1 schema (`metadata` must be an object when present) and must be rejected by validation.
-
-> **Note on illustrative hashes.** The `manifestHash` values above are placeholders included to show the expected shape (64 lowercase hex characters). Before relying on these vectors, compute the real digests with the reference implementation in [`packages/shared/utils/hash.ts`](../packages/shared/utils/hash.ts) and pin the concrete values in the test suite so that any regression in canonicalization is caught.
+Note that `contentHash`, `creator` and `timestamp` are carried over unchanged, `device` is renamed to `captureDevice`, and `aiModel` is filled with the default `"None"`. The `manifestHash` must be recomputed after this transformation.

@@ -12,10 +12,23 @@ export const VERIFICATION_ERRORS = {
 } as const;
 export type VerificationErrorCode = keyof typeof VERIFICATION_ERRORS;
 
-export function verificationError(code: unknown) {
+export interface VerificationErrorResponse {
+  version: 1;
+  code: VerificationErrorCode;
+  category: string;
+  retryable: boolean;
+  message: string;
+  action: string;
+  /** Non-sensitive correlation identifier populated by the HTTP layer. */
+  requestId?: string;
+}
+
+export function verificationError(code: unknown, requestId?: string) {
   const safeCode: VerificationErrorCode = typeof code === "string" && Object.hasOwn(VERIFICATION_ERRORS, code)
     ? code as VerificationErrorCode : "INTERNAL_ERROR";
-  return { version: 1 as const, code: safeCode, ...VERIFICATION_ERRORS[safeCode] };
+  const response: VerificationErrorResponse = { version: 1 as const, code: safeCode, ...VERIFICATION_ERRORS[safeCode] };
+  if (typeof requestId === "string" && requestId.length > 0) response.requestId = requestId;
+  return response;
 }
 
 /** Only explicitly recognized machine codes are mapped; never interpret free-form messages. */
@@ -32,9 +45,9 @@ export function verificationErrorFromFailure(error: unknown) {
   return verificationError(typeof code === "string" ? aliases[code] ?? code : undefined);
 }
 
-export function publicVerification<T extends { status: string; error?: string; errorCode?: string }>(record: T) {
+export function publicVerification<T extends { status: string; error?: string; errorCode?: string }>(record: T, requestId?: string) {
   const { error: _privateError, errorCode, ...safe } = record;
-  const failure = record.status === "cancelled" ? verificationError("CANCELLED")
-    : record.status === "failed" ? verificationError(errorCode) : undefined;
+  const failure = record.status === "cancelled" ? verificationError("CANCELLED", requestId)
+    : record.status === "failed" ? verificationError(errorCode, requestId) : undefined;
   return { ...safe, ...(failure ? { error: failure.message, failure } : {}) };
 }

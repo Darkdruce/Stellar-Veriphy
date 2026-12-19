@@ -487,6 +487,7 @@ Stellar-Veriphy/
 - **Security reports**: Read the [private vulnerability reporting summary](./SECURITY.md#quick-reporting-summary) before sharing sensitive findings.
 - **Dependency changes**: Follow the [security and maintenance review process](./docs/security/dependency-review.md), review automated scan results, and keep manifests and lockfiles synchronized.
 - **Service incidents**: Follow the [incident communication runbook](./docs/operations/incident-communication.md) for status updates and escalation.
+- **Governance and stewardship**: Read the [long-term platform stewardship plan](./docs/governance/stewardship-plan.md) for maintainership roles, succession needs, funding responsibilities, policy review ownership, and annual review milestones.
 
 - **Documentation**: Explore guides in the [`docs/`](./docs/) directory.
 
