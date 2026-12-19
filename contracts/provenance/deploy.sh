@@ -6,26 +6,24 @@ set -euo pipefail
 # This script builds and deploys the Provenance contract to a Stellar testnet.
 #
 # Required environment variables:
-#   STELLAR_NETWORK: The Stellar network to use (e.g., testnet, futurenet)
+#   STELLAR_NETWORK: testnet, futurenet, mainnet, or local
 #   STELLAR_ACCOUNT: The public key of the account deploying the contract
+#   ORACLE_CONTRACT_ID: The Oracle contract to initialize Provenance with
 #
 # Optional:
 #   STELLAR_SECRET_KEY: The secret key of the deployment account (if not already
 #                       configured in the Stellar CLI config)
 #
 # Usage:
-#   STELLAR_NETWORK=testnet STELLAR_ACCOUNT=GDG... ./deploy.sh
+#   STELLAR_NETWORK=testnet STELLAR_ACCOUNT=G... ORACLE_CONTRACT_ID=C... ./deploy.sh
 
-# Check required environment variables
-if [[ -z "${STELLAR_NETWORK:-}" ]]; then
-  echo "Error: STELLAR_NETWORK environment variable is required"
-  exit 1
+# Validate all network and address settings before build or upload.
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+if [[ -z "${ORACLE_CONTRACT_ID:-}" && -t 0 ]]; then
+  read -rp "Enter the Oracle contract ID for initialization: " ORACLE_CONTRACT_ID || true
 fi
-
-if [[ -z "${STELLAR_ACCOUNT:-}" ]]; then
-  echo "Error: STELLAR_ACCOUNT environment variable is required"
-  exit 1
-fi
+export ORACLE_CONTRACT_ID
+node "$SCRIPT_DIR/../../scripts/validate-contract-deploy-config.mjs" provenance
 
 # If secret key is provided, add it to the CLI config (if not already present)
 if [[ -n "${STELLAR_SECRET_KEY:-}" ]]; then
@@ -34,7 +32,6 @@ if [[ -n "${STELLAR_SECRET_KEY:-}" ]]; then
 fi
 
 # Change to the contract directory
-SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 cd "$SCRIPT_DIR"
 
 echo "Building Provenance contract..."
@@ -68,22 +65,14 @@ fi
 
 echo "Contract uploaded successfully. Address: $CONTRACT_ADDRESS"
 
-# Prompt for Oracle contract address
-read -rp "Enter the Oracle contract address (for initialization): " ORACLE_ADDRESS
-
-if [[ -z "$ORACLE_ADDRESS" ]]; then
-  echo "Error: Oracle contract address is required"
-  exit 1
-fi
-
-echo "Initializing contract with Oracle address: $ORACLE_ADDRESS..."
+echo "Initializing contract with Oracle address: $ORACLE_CONTRACT_ID..."
 INIT_OUTPUT=$(stellar contract invoke \
   --id "$CONTRACT_ADDRESS" \
   --network "$STELLAR_NETWORK" \
   --source "$STELLAR_ACCOUNT" \
   -- \
   initialize \
-  --oracle "$ORACLE_ADDRESS" 2>&1)
+  --oracle "$ORACLE_CONTRACT_ID" 2>&1)
 
 if [[ $? -ne 0 ]]; then
   echo "Error initializing contract:"
@@ -94,4 +83,4 @@ fi
 echo "Contract initialized successfully."
 echo "Deployment complete!"
 echo "Contract Address: $CONTRACT_ADDRESS"
-echo "Oracle Address: $ORACLE_ADDRESS"
+echo "Oracle Address: $ORACLE_CONTRACT_ID"
