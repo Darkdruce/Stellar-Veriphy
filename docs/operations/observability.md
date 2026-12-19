@@ -57,6 +57,78 @@ that triggers a backend worker that calls a Stellar RPC node).
 
 ---
 
+## Request correlation identifiers (HTTP API)
+
+Every backend HTTP API response carries a non-sensitive correlation
+identifier in the `X-Request-Id` response header.  The same value is
+recorded as the `requestId` field on every structured log entry emitted
+while handling that request, and is echoed in error payloads so a
+client-visible failure can be matched to its server-side diagnostic
+record.
+
+### How the identifier is chosen
+
+1. If the client sends an `X-Request-Id` header whose value is **safe**
+   (1–128 characters, restricted to `A-Z a-z 0-9 - _ . :`), the server
+   reuses it verbatim.
+2. Otherwise (missing, empty, or unsafe value) the server generates a
+   fresh identifier of the form `req_{timestamp}_{random}`.
+
+Unsafe client-supplied values are never echoed back or logged; they are
+replaced by a server-generated identifier.  The identifier contains no
+user data, secrets, or PII, so it is safe to expose to clients.
+
+### Response header
+
+```
+X-Request-Id: req_1712345678901_a1b2c3d4
+```
+
+The header is set on all API responses, including error responses
+(4xx/5xx), so clients always have an identifier to report.
+
+### Error payloads
+
+Error responses include the identifier in the JSON body alongside the
+error details:
+
+```json
+{
+  "error": "Upload validation failed",
+  "code": "UPLOAD_INVALID",
+  "requestId": "req_1712345678901_a1b2c3d4"
+}
+```
+
+### Structured logs
+
+Every log event emitted during request handling includes the identifier
+as `requestId` (and, where a trace is active, the same value is used as
+`traceId` for the first hop):
+
+```json
+{
+  "event": "upload.validated",
+  "level": "info",
+  "requestId": "req_1712345678901_a1b2c3d4",
+  "traceId": "req_1712345678901_a1b2c3d4",
+  "uploadId": "9f1c2e7a-..."
+}
+```
+
+### Connecting a client failure to server diagnostics
+
+1. Read the `X-Request-Id` response header (or the `requestId` field in
+   the error body) from the failed client response.
+2. Search the log aggregator for that value:
+   ```
+   requestId="<id>"
+   ```
+3. The matching events show the full server-side sequence for that
+   request, including any downstream `traceId`-correlated worker events.
+
+---
+
 ## Structured event reference
 
 All events are emitted as JSON on stdout (or stderr for errors) by
@@ -86,7 +158,7 @@ All events are emitted as JSON on stdout (or stderr for errors) by
 | Field | Type | Notes |
 |---|---|---|
 | `traceId` | string | End-to-end correlation id. |
-| `requestId` | string | Per-HTTP-request id (may equal `traceId` for the first hop). |
+| `requestId` | string | Per-HTTP-request id (may equal `traceId` for the first hop); exposed to clients via the `X-Request-Id` response header and error payloads. |
 | `jobId` | string | UUID of the verification job. |
 | `uploadId` | string | UUID of the upload record. |
 | `manifestHashPrefix` | string (12 hex chars) | Truncated hash for correlation (never the full value). |

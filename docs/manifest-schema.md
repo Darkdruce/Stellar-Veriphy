@@ -97,6 +97,8 @@ The content manifest is the piece of JSON metadata attached to every asset submi
 
 ## 5. Example Manifests
 
+> **Schema-validated examples.** Every fenced `json` block in this section is validated automatically against the JSON Schema in [Section 1](#1-json-schema) by the manifest example check (see [`docs/examples-plan.md`](./examples-plan.md)). If you edit an example, run the check locally; a failing example reports the file, the example's heading, and the offending field path.
+
 Minimal (no optional metadata):
 
 ```json
@@ -139,46 +141,72 @@ AI-generated content example:
 }
 ```
 
-## 6. Payload Size Limits
+## 6. Manifest Migration Guidance
 
-Every request that carries a manifest is subject to hard size boundaries enforced by the API gateway before the body is parsed or validated. The values below mirror the runtime configuration (`config.http.maxBodyBytes`, `config.http.maxUploadBytes`, and `config.http.maxResponseBytes`); if the deployed configuration differs, the limits reported in the `413` response body are authoritative.
+When a new schema version is published, producers must be able to move existing manifests forward without breaking `manifestHash` reproducibility or verifier compatibility. This section describes how to detect the version a manifest was written against and the order in which migration steps must be applied.
 
-| Payload | Limit | Config key | Notes |
-|---|---|---|---|
-| Manifest JSON request body | **1 MiB** (`1048576` bytes) | `config.http.maxBodyBytes` | Applies to the serialized manifest, including any `metadata` object. Manifests are normally a few hundred bytes; a body approaching this limit almost always indicates an accidental media blob or base64 payload embedded in `metadata`. |
-| Media upload | **100 MiB** (`104857600` bytes) | `config.http.maxUploadBytes` | Applies to the raw media file submitted alongside the manifest, per file. |
-| API response body | **10 MiB** (`10485760` bytes) | `config.http.maxResponseBytes` | Applies to responses returned to clients, including verification reports. Paginated endpoints keep individual responses well below this. |
+### 6.1 Version detection
 
-### 6.1 Oversized requests
+- Read `schemaVersion` from the manifest **before** any other processing. It is a required field, so a manifest without it is invalid and must be rejected rather than assumed to be `1.0.0`.
+- Parse `schemaVersion` as semver and branch on the **major** component first:
+  - Same major, lower minor/patch → the manifest is older but still readable; apply additive defaults only (see [Section 4](#4-schema-versioning)).
+  - Same major, higher minor/patch → the manifest was produced by a newer producer. Do not silently downgrade; reject with a clear "unsupported schemaVersion" error unless the validator explicitly knows that version.
+  - Different major → treat as an incompatible format. Reject and require the producer to migrate.
+- Validate the declared version against the set of versions the validator supports (`validateManifestSchema(manifest, version)` in [`packages/shared/validation/manifestSchema.ts`](../packages/shared/validation/manifestSchema.ts)) rather than inferring the version from the shape of the object.
+- Record the detected version in logs/telemetry alongside the rejection reason so operators can see which producers are lagging.
 
-A request that exceeds `maxBodyBytes` or `maxUploadBytes` is rejected with HTTP **`413 Payload Too Large`** and a structured JSON body so clients can react programmatically rather than parsing prose:
+### 6.2 Migration sequencing
+
+Always migrate in this order; skipping a step produces manifests whose `manifestHash` no longer matches the on-chain `ProvenanceCert`.
+
+1. **Detect** — read and parse `schemaVersion` as described above. Abort if the major version is unknown.
+2. **Validate** — validate the manifest against the schema for its *declared* version. Never transform a manifest that does not already validate; fix the source data first.
+3. **Transform** — apply the version-to-version transformation (rename/add/remove fields, coerce types, fill defaults for newly required fields). Transformations must be pure and deterministic: the same input must always produce byte-identical output.
+4. **Re-serialize** — write keys in the order they appear in the target schema's `properties` block (see [Section 3](#3-validation-rules)), then set `schemaVersion` to the target version.
+5. **Re-validate** — validate the transformed manifest against the *target* schema. A manifest that fails here must not be submitted.
+6. **Re-hash** — recompute `manifestHash` with [`buildManifestHash`](../packages/shared/utils/hash.ts) over the re-serialized manifest. The old hash is now stale and must not be reused.
+7. **Resubmit** — submit the migrated manifest and new hash through the normal upload path so `validateUploadMetadata` runs again. Existing on-chain certificates are immutable; migration produces a new manifest/certificate pair, it does not rewrite history.
+
+### 6.3 Compatibility considerations
+
+- **Minor and patch bumps** are additive. Producers on an older minor version may keep emitting their current manifests; validators must accept them and must not require newly added optional fields. New optional fields should be omitted rather than emitted as `null` when unset, so hashes stay stable.
+- **Major bumps** are breaking. There is no implicit conversion: a validator that does not recognize the major version must reject the manifest outright. Producers should migrate to the new major version before the old one is retired, and should keep emitting the old version only while it is still listed as supported.
+- **Hashing is version-sensitive.** Because `manifestHash` is computed over the serialized JSON, any migration that changes key order, whitespace, or field presence changes the hash. Never compare hashes across schema versions.
+- **Verifiers** should pin the schema versions they accept and surface the declared `schemaVersion` in verification output so mismatches are diagnosable.
+
+### 6.4 Before-and-after example
+
+A representative migration from `1.0.0` to a hypothetical `2.0.0` that renames `metadata.device` to `metadata.captureDevice` and makes `metadata.aiModel` required (with `"None"` for organic capture).
+
+Before (`schemaVersion: "1.0.0"`):
 
 ```json
 {
-  "error": {
-    "code": "PAYLOAD_TOO_LARGE",
-    "message": "Request body exceeds the maximum allowed size of 1048576 bytes.",
-    "limitBytes": 1048576,
-    "receivedBytes": 2097152,
-    "remediation": "Reduce the manifest to under 1 MiB. Do not embed media or base64 data in metadata; upload the media file separately, and use an upload session for files larger than 100 MiB."
+  "schemaVersion": "1.0.0",
+  "contentHash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  "creator": "GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXY2",
+  "timestamp": "2026-03-15T17:00:00Z",
+  "metadata": {
+    "device": "Camera Model X",
+    "location": "40.7128,-74.0060"
   }
 }
 ```
 
-| Field | Type | Description |
-|---|---|---|
-| `error.code` | string | Always `"PAYLOAD_TOO_LARGE"` for size rejections. Branch on this value, not on the HTTP status text. |
-| `error.message` | string | Human-readable summary naming the limit that was exceeded. |
-| `error.limitBytes` | integer | The configured maximum for the payload that was rejected (`maxBodyBytes` or `maxUploadBytes`). |
-| `error.receivedBytes` | integer | The size observed by the gateway. May be a lower bound when the request was aborted mid-stream, in which case it is reported as the number of bytes read before rejection. |
-| `error.remediation` | string | Actionable next step for the caller. |
+After (`schemaVersion: "2.0.0"`):
 
-Clients should treat `413` as non-retryable for the same payload: retrying an identical oversized request will fail identically. Instead, inspect `limitBytes` and `receivedBytes`, shrink the payload, and resubmit.
+```json
+{
+  "schemaVersion": "2.0.0",
+  "contentHash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  "creator": "GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXY2",
+  "timestamp": "2026-03-15T17:00:00Z",
+  "metadata": {
+    "captureDevice": "Camera Model X",
+    "location": "40.7128,-74.0060",
+    "aiModel": "None"
+  }
+}
+```
 
-### 6.2 Guidance for large media
-
-- **Keep manifests small.** The manifest is metadata only. Never inline media bytes, base64 blobs, or thumbnails into `metadata` — the `metadata` fields are capped at 256 characters each, and the whole manifest must stay under `maxBodyBytes`.
-- **Upload media separately.** Submit the manifest and the media file as distinct parts of the upload request so that a size rejection clearly identifies which payload was too large.
-- **Use upload sessions for large media.** Files approaching or exceeding `maxUploadBytes` should be sent through the chunked upload-session flow, which accepts media in bounded parts and reassembles it server-side. This avoids a single oversized request and allows resumable transfers on unreliable connections.
-- **Stream, don't buffer.** When generating responses or reading uploads, stream rather than buffering the entire payload in memory; responses that would exceed `maxResponseBytes` are truncated with an error rather than returned partially.
-- **Check limits before uploading.** Clients that know the size of a file up front should compare it against `maxUploadBytes` locally and choose the upload-session path before issuing a request, saving a round trip.
+Note that `contentHash`, `creator` and `timestamp` are carried over unchanged, `device` is renamed to `captureDevice`, and `aiModel` is filled with the default `"None"`. The `manifestHash` must be recomputed after this transformation.

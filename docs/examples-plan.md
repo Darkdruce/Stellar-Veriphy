@@ -94,6 +94,10 @@ Anything non-obvious about the approach.
 
 Each example needs an automated smoke test confirming it still runs against the toolchain versions pinned in its manifest:
 
+### Manifest example validation
+
+Manifest examples embedded in the guides — including the JSON examples in [`docs/manifest-schema.md`](manifest-schema.md) and any manifest snippets in the example READMEs — are validated automatically against the manifest JSON Schema as part of the test suite (see issue #1058). The check extracts each fenced manifest example, validates it against the schema, and fails the run if any example is invalid. Failures report the guide file and line where the example starts, plus the offending field path and the schema constraint it violated (e.g. `docs/manifest-schema.md:42 — $.files[0].contentHash: must match pattern "^[0-9a-f]{64}$"`), so a stale example is easy to locate and fix. Keep examples in sync with the schema whenever the manifest format changes.
+
 - **JS examples**: a `pnpm test` script per example (or a shared root script that iterates `examples/js/*`) running the example against a local Soroban sandbox/testnet and asserting on stdout or a return value.
 - **Python examples**: `pytest` per example, same pattern, run via `python -m pytest`.
 - **Rust examples**: `cargo test` (or `cargo run` wrapped in a shell assertion) per example crate.

@@ -64,6 +64,74 @@ retryable === false  → don't retry; alert the user:
 
 The server may add new codes. Clients must handle codes they don't recognize by using `retryable`.
 
+## Verification error codes
+
+Verification endpoints (`/api/verification/*`) return the same error envelope, but use the codes defined in `backend/src/verification-errors.ts`. Each code has a fixed category, `retryable` flag, user-facing `message` and recommended client `action`.
+
+| Code | Category | HTTP | Retryable | Message | Action |
+|---|---|---|---|---|---|
+| `INVALID_INPUT` | `validation` | 422 | no | "The verification request contains invalid or missing fields." | Fix the request using `details.fields` and resubmit. |
+| `ACCESS_DENIED` | `authorization` | 403 | no | "You do not have permission to perform this verification." | Prompt the user to sign in or request access. |
+| `PROVIDER_TIMEOUT` | `upstream` | 504 | yes | "The verification provider did not respond in time." | Retry with backoff, respecting `retryAfterSeconds` / `Retry-After`. |
+| `PROVIDER_UNAVAILABLE` | `upstream` | 503 | yes | "The verification provider is temporarily unavailable." | Retry with backoff, respecting `retryAfterSeconds` / `Retry-After`. |
+| `PROVIDER_INVALID_RESPONSE` | `upstream` | 502 | no | "The verification provider returned an unexpected response." | Do not retry automatically; surface `requestId` to support. |
+| `CONFIGURATION_ERROR` | `server` | 500 | no | "Verification is not configured correctly." | Do not retry; report `requestId` to support. |
+| `VERIFICATION_REJECTED` | `business` | 422 | no | "The verification was rejected." | Show the reason to the user; they must change their input before trying again. |
+| `CANCELLED` | `client` | 409 | no | "The verification was cancelled." | Do not retry; start a new verification if the user still needs one. |
+| `INTERNAL_ERROR` | `server` | 500 | no | "An unexpected error occurred during verification." | Do not retry; show a generic error and `requestId` for support. |
+
+Notes:
+
+- `category` is included in `details.category` so clients can group errors without matching on `code`.
+- `retryable` is authoritative: if a future code is added, branch on `retryable` rather than on the code list.
+- `PROVIDER_TIMEOUT` and `PROVIDER_UNAVAILABLE` include `retryAfterSeconds` when the provider supplies a hint; the same value is sent in the `Retry-After` header.
+- `INVALID_INPUT` populates `details.fields` using the field error codes documented below.
+
+### Sample verification failure response
+
+```http
+HTTP/1.1 503 Service Unavailable
+Content-Type: application/json
+X-Request-Id: 7f3a9c2e-1b4d-4e6a-9c8f-2d5e6a7b8c9d
+Retry-After: 15
+
+{
+  "error": {
+    "code": "PROVIDER_UNAVAILABLE",
+    "message": "The verification provider is temporarily unavailable.",
+    "retryable": true,
+    "retryAfterSeconds": 15,
+    "requestId": "7f3a9c2e-1b4d-4e6a-9c8f-2d5e6a7b8c9d",
+    "details": {
+      "category": "upstream"
+    }
+  }
+}
+```
+
+A validation failure from the same endpoint:
+
+```http
+HTTP/1.1 422 Unprocessable Entity
+Content-Type: application/json
+X-Request-Id: 2c8e4f1a-6d3b-4a7c-8e9f-1b2c3d4e5f6a
+
+{
+  "error": {
+    "code": "INVALID_INPUT",
+    "message": "The verification request contains invalid or missing fields.",
+    "retryable": false,
+    "requestId": "2c8e4f1a-6d3b-4a7c-8e9f-1b2c3d4e5f6a",
+    "details": {
+      "category": "validation",
+      "fields": [
+        { "field": "documentNumber", "code": "required", "message": "Document number is required." }
+      ]
+    }
+  }
+}
+```
+
 ### Field error codes (`details.fields[].code`)
 
 The codes are `required`, `invalid_type`, `too_short`, `too_long`, `invalid_format`, `must_accept` and `unknown_field`. The messages come from `frontend/lib/validation/fields.ts`, so every endpoint uses the same wording.

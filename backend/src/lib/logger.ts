@@ -11,6 +11,27 @@ export interface Logger {
   child(bindings: LogFields): Logger;
 }
 
+/**
+ * Correlation identifier field names. These are always treated as non-sensitive
+ * and are normalized to a top-level `requestId` field on every log entry so a
+ * client-visible failure can be matched with its server-side diagnostic record.
+ */
+const CORRELATION_KEY_PATTERNS: RegExp[] = [/^requestid$/i, /^correlationid$/i, /^xrequestid$/i];
+
+function isCorrelationKey(key: string): boolean {
+  const normalized = normalizeKey(key);
+  return CORRELATION_KEY_PATTERNS.some((pattern) => pattern.test(normalized));
+}
+
+function extractCorrelationId(fields: LogFields | undefined): string | undefined {
+  if (!fields) return undefined;
+  for (const [key, val] of Object.entries(fields)) {
+    if (isCorrelationKey(key) && typeof val === "string" && val.length > 0) return val;
+  }
+  return undefined;
+}
+=======
+
 function parseLevel(raw: string | undefined): LogLevel {
   return raw && raw in LEVELS ? (raw as LogLevel) : "info";
 }
@@ -42,9 +63,11 @@ function normalizeKey(key: string): string {
 }
 
 export function isSensitiveKey(key: string): boolean {
+  if (isCorrelationKey(key)) return false;
   const normalized = normalizeKey(key);
   return SENSITIVE_KEY_PATTERNS.some((pattern) => pattern.test(normalized));
 }
+=======
 
 /** Recursively redacts sensitive fields from arbitrary log values. */
 export function redact(value: unknown, seen: WeakSet<object> = new WeakSet()): unknown {
@@ -88,9 +111,13 @@ export function createLogger(bindings: LogFields = {}, minLevel: LogLevel = pars
     const entry: LogFields = { time: new Date().toISOString(), level, msg, ...bindings, ...fields };
     if (entry.err !== undefined) entry.err = serializeError(entry.err);
     const safeEntry = redact(entry) as LogFields;
+    // Promote any correlation identifier to a consistent top-level `requestId`.
+    const correlationId = extractCorrelationId(safeEntry);
+    if (correlationId !== undefined) safeEntry.requestId = correlationId;
     const stream = LEVELS[level] >= LEVELS.warn ? process.stderr : process.stdout;
     stream.write(JSON.stringify(safeEntry) + "\n");
   };
+=======
 
   return {
     debug: (msg, fields) => write("debug", msg, fields),
