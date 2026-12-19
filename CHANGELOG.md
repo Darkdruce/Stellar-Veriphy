@@ -11,6 +11,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) conv
 
 ## [Unreleased]
 
+### Documentation
+
+#### Added
+
+- [Manifest schema release notes](docs/manifest-schema/releases.md) recording additions, changes, removals, and the v1-to-v2 upgrade path.
+
 ### In Progress
 - Manifest template library: template selector dropdown in `frontend/app/manifest/page.tsx`
 - Certificate search and filtering: `CertificateSearch`, `CertificateFilters`, `CertificateResultsList`, `CertificateDetailCard` components, and `frontend/app/certificates/page.tsx` page

@@ -2,11 +2,21 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { validateManifestSchema } from "../validation/manifestSchema";
+import { parseManifestJson } from "../validation/manifestSanitize";
 import { validateUploadMetadata } from "../validation/upload";
 
 const EXAMPLES = new URL("../../../docs/manifest-schema/", import.meta.url);
 const example = (name: string) =>
   JSON.parse(readFileSync(fileURLToPath(new URL(name, EXAMPLES)), "utf8"));
+const INVALID_MANIFESTS = JSON.parse(
+  readFileSync(fileURLToPath(new URL("invalid-manifests.json", EXAMPLES)), "utf8")
+) as {
+  id: string;
+  description: string;
+  version: "v1" | "v2";
+  manifest: unknown;
+  expectedErrors: { field: string; message: string }[];
+}[];
 
 const VALID_V1 = {
   contentHash: "a3f5c2e1b4d6789012345678901234567890abcdef1234567890abcdef123456",
@@ -35,6 +45,34 @@ describe("validateManifestSchema: documented examples", () => {
 
   it("accepts the same v1 document under v2 only when it declares schemaVersion 2.0.0 and the v2 rules", () => {
     expect(validateManifestSchema(VALID_V2, "v2").ok).toBe(true);
+  });
+});
+
+describe("validateManifestSchema: invalid manifest fixtures", () => {
+  it.each(INVALID_MANIFESTS)("$id: $description", ({ manifest, version, expectedErrors }) => {
+    const result = validateManifestSchema(manifest, version);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors.map(({ field, message }) => ({ field, message }))).toEqual(
+        expectedErrors
+      );
+    }
+  });
+});
+
+describe("parseManifestJson: invalid manifest fixtures", () => {
+  it("reports malformed JSON from the raw parser fixture", () => {
+    const raw = readFileSync(
+      fileURLToPath(new URL("invalid-manifest-json.txt", EXAMPLES)),
+      "utf8"
+    );
+    const result = parseManifestJson(raw);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors[0]?.field).toBe("manifest");
+      expect(result.errors[0]?.message).toContain("Manifest is not valid JSON:");
+      expect(result.errors[0]?.hint).toContain("trailing commas");
+    }
   });
 });
 

@@ -5,47 +5,56 @@ This document defines the Stellar Veriphy content manifest contract used by veri
 ## Schema Definitions
 
 - `content-manifest.schema.v1.json`: baseline schema for existing manifests.
-- `content-manifest.schema.v2.json`: current schema with explicit `schemaVersion` and media metadata.
+- `content-manifest.schema.v2.json`: current schema with required `schemaVersion` and optional media metadata.
+- [Schema release notes](./releases.md): additions, changes, removals, and upgrade guidance for each published schema version.
 
 Both schemas use JSON Schema Draft 2020-12 and set `additionalProperties: false` to reject malformed requests.
 
-## Field Documentation
+## Field Requirements and Meaning
 
-### Top-level fields
+“Required” means the field must be present in that version. “Optional” means it
+may be omitted; if an optional parent object is included, its child fields are
+still individually optional. Unknown fields are rejected at every level.
 
-- `schemaVersion` (`string`, optional in v1, required in v2): semantic schema version, e.g. `2.0.0`.
-- `contentHash` (`string`, required): SHA-256 hash in 64-char hexadecimal format.
-- `creator` (`string`, required): Stellar public key in `G...` base32 format.
-- `timestamp` (`string`, required): ISO 8601 UTC timestamp (`date-time` format).
-- `metadata` (`object`, optional): descriptive capture metadata.
-- `media` (`object`, optional in v2): media validation metadata used for abuse prevention and sanity checks.
+| Field | Type | Requirement | Meaning and constraints |
+|---|---|---|---|
+| `schemaVersion` | string | v1: optional; v2: required | If present in v1, it must be `1.0.0`; v2 must be `2.0.0`. |
+| `contentHash` | string | Required in v1 and v2 | 64 hexadecimal characters representing the SHA-256 digest of the media file. |
+| `creator` | string | Required in v1 and v2 | Valid Stellar ed25519 public key (`G...`), including a valid StrKey checksum. |
+| `timestamp` | string | Required in v1 and v2 | ISO 8601 date-time with a timezone, such as `2026-07-29T20:45:00Z`. |
+| `metadata` | object | Optional in v1 and v2 | Capture context. Only `device`, `location`, and `aiModel` are supported. |
+| `metadata.device` | string | Optional when `metadata` is present | Capture device or software name; 1–256 characters. |
+| `metadata.location` | string | Optional when `metadata` is present | Location descriptor; 1–256 characters. |
+| `metadata.aiModel` | string | Optional when `metadata` is present | Model attribution; 1–256 characters. |
+| `media` | object | v1: unsupported; v2: optional | Media validation metadata. Only the fields below are supported. |
+| `media.fileName` | string | Optional when v2 `media` is present | Original filename; 1–128 characters, without a path. |
+| `media.fileType` | string | Optional when v2 `media` is present | MIME type: `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `video/mp4`, `video/webm`, `audio/mpeg`, or `audio/wav`. |
+| `media.fileSizeBytes` | integer | Optional when v2 `media` is present | File size in bytes, from 1 through 104857600 (100 MB). |
 
-### `metadata` fields
+### Conditional example: `schemaVersion`
 
-- `device` (`string`, optional): capture device; 1-256 chars.
-- `location` (`string`, optional): location descriptor; 1-256 chars.
-- `aiModel` (`string`, optional): model attribution; 1-256 chars.
+The version determines whether `schemaVersion` is required. This is a valid v1
+manifest without that field:
 
-### `media` fields (v2)
+```json
+{
+  "contentHash": "a3f5c2e1b4d6789012345678901234567890abcdef1234567890abcdef123456",
+  "creator": "GAWA5L5BUHB7WVPWZPNYCR7O2OUL4FG4MP3M3J3QJAHGAL3DJFMHWJJF",
+  "timestamp": "2026-07-29T20:45:00Z"
+}
+```
 
-- `fileName` (`string`, optional): original filename; 1-128 chars.
-- `fileType` (`string`, optional): MIME type allowlist:
-  - `image/jpeg`, `image/png`, `image/webp`, `image/gif`
-  - `video/mp4`, `video/webm`
-  - `audio/mpeg`, `audio/wav`
-- `fileSizeBytes` (`integer`, optional): must be `1..104857600` (100 MB max).
+For v2, include the required version value. The other fields in this minimal
+example are the same, and `metadata` and `media` remain optional:
 
-## Required vs Optional
-
-### v1 (`content-manifest.schema.v1.json`)
-
-- Required: `contentHash`, `creator`, `timestamp`
-- Optional: `schemaVersion`, `metadata`
-
-### v2 (`content-manifest.schema.v2.json`)
-
-- Required: `schemaVersion`, `contentHash`, `creator`, `timestamp`
-- Optional: `metadata`, `media`
+```json
+{
+  "schemaVersion": "2.0.0",
+  "contentHash": "a3f5c2e1b4d6789012345678901234567890abcdef1234567890abcdef123456",
+  "creator": "GAWA5L5BUHB7WVPWZPNYCR7O2OUL4FG4MP3M3J3QJAHGAL3DJFMHWJJF",
+  "timestamp": "2026-07-29T20:45:00Z"
+}
+```
 
 ## Validation Rules
 
@@ -81,6 +90,32 @@ Unsafe content is rejected, never silently stripped. Stored manifests are theref
 
 - v1 example: `examples.manifest.v1.json`
 - v2 example: `examples.manifest.v2.json`
+
+## Invalid Manifest Fixtures
+
+`invalid-manifests.json` is a fixture catalog used by
+`packages/shared/tests/manifestSchema.test.ts`. Each case includes the manifest,
+the schema version to validate against, and the expected validation error
+fields and messages. The test validates every catalog entry so documented
+expectations remain aligned with parser/validator behavior.
+
+The raw parser fixture `invalid-manifest-json.txt` contains truncated JSON.
+`parseManifestJson` must reject it at `manifest` with a message beginning
+`Manifest is not valid JSON:` and a hint to check for trailing commas, unquoted
+keys or truncated content.
+
+| Fixture ID | Invalid input | Expected validation result |
+|---|---|---|
+| `missing-content-hash` | v1 omits `contentHash` | `contentHash`: `Content hash is required.` |
+| `missing-creator` | v1 omits `creator` | `creator`: `Creator public key is required.` |
+| `missing-timestamp` | v1 omits `timestamp` | `timestamp`: `Timestamp is required.` |
+| `missing-v2-schema-version` | v2 omits `schemaVersion` | `schemaVersion`: `Schema version is required for v2 manifests.` |
+| `metadata-device-wrong-type` | `metadata.device` is a number | `metadata.device`: `Must be text.` |
+| `media-file-size-wrong-type` | `media.fileSizeBytes` is a string | `media.fileSizeBytes`: `File size must be a whole number of bytes from 1 to 104857600.` |
+| `unknown-top-level-field` | v1 includes `owner` | `owner`: `Unknown field "owner".` |
+| `unknown-metadata-field` | metadata includes `gps` | `metadata.gps`: `Unknown field "gps".` |
+| `v1-unsupported-media-field` | v1 includes v2-only `media` | `media`: `Unknown field "media".` |
+| `unsupported-media-type` | v2 uses `application/pdf` | `media.fileType`: `Unsupported media type "application/pdf".` |
 
 ## Schema Versioning Guide
 
