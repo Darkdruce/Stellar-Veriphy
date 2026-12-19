@@ -6,6 +6,9 @@
     "security:secrets": "node scripts/check-test-secrets.mjs",
     "security:secrets:test": "node --test scripts/security/secret-scanner.test.mjs",
     "security:licenses": "node scripts/security/license-inventory.mjs",
+    "validate:manifest-examples": "node scripts/validate-manifest-examples.mjs",
+    "check:compatibility": "node scripts/check-compatibility.mjs",
+    "check:ci": "pnpm run validate:manifest-examples && pnpm run check:compatibility && pnpm run security:secrets && pnpm run security:licenses",
     "dev:frontend": "pnpm --filter frontend dev",
     "build:frontend": "pnpm --filter frontend build",
     "dev:backend": "pnpm --filter backend dev",
@@ -48,6 +51,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "release": "semantic-release",
+    "prerelease": "pnpm run check:ci",
     "prepare": "husky"
   },
   "keywords": [

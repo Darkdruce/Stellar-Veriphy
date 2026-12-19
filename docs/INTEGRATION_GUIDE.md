@@ -214,7 +214,33 @@ certificate lookup or verification endpoint.
 | Verification remains pending | Inspect provider availability, request TTL, and provider suspension state.        |
 | RustDoc generation fails     | Fix malformed Rust source before running `pnpm docs:contracts`.                   |
 
-## 10. Production Checklist
+## 10. Compatibility Matrix
+
+The integration surface (HTTP API, widget, and Soroban contract calls) is
+validated against the client and runtime versions below.
+
+| Surface            | Client / runtime                 | Supported versions        | Automated guarantee                                  |
+| ------------------ | -------------------------------- | ------------------------- | ---------------------------------------------------- |
+| HTTP API           | Node.js                          | 18.x, 20.x, 22.x LTS      | CI runs the API integration suite on each LTS line.  |
+| HTTP API           | Python (`requests`)              | 3.9, 3.10, 3.11, 3.12     | CI runs the Python example tests on each version.    |
+| HTTP API           | Browsers (fetch)                 | Last 2 versions of Chrome, Firefox, Safari, Edge | Widget smoke tests run in CI.        |
+| Widget             | `frontend/public/widget.js`      | Bundled with each release | Widget mount test runs in CI.                        |
+| Wallet             | `@stellar/freighter-api`         | 1.x                       | Type-checked against the pinned version in CI.       |
+| Contract calls     | Stellar CLI (`stellar`)          | 21.x                      | Contract invoke examples are exercised in CI.        |
+| Contract calls     | Soroban SDK (Rust)               | 21.x                      | `cargo test` and `pnpm docs:contracts` run in CI.    |
+
+- **Maintenance owner:** the Integrations maintainer (see `CODEOWNERS` for
+  `docs/INTEGRATION_GUIDE.md`).
+- **Review cadence:** reviewed at every minor release and at least once per
+  quarter, whichever comes first.
+- **Automated guarantees:** any version listed as an automated guarantee must
+  be exercised by CI or a release check in `package.json`; remove or downgrade
+  the claim if the check is dropped.
+
+Webhook consumers should also review the delivery and retry guarantees in
+[`docs/registry_events.md`](registry_events.md#webhook-delivery-and-retry-guarantees).
+
+## 11. Production Checklist
 
 - Pin deployed contract IDs per network in configuration.
 - Log request IDs and certificate IDs together.
