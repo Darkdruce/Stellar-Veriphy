@@ -2,7 +2,7 @@ import { publicVerification, verificationError } from "./verification-errors.js"
 import { pipeline } from "node:stream/promises";
 import { maskVerification } from "./security/policy.js";
 import type { SecurityService } from "./security/service.js";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { ObjectId } from "mongodb";
 import { config } from "./config.js";
@@ -70,13 +70,38 @@ interface Route {
   admin?: boolean;
   /** When set, the route is deprecated and responses include sunset headers. */
   deprecation?: DeprecationMeta;
+  /** Schema references used to derive the machine-readable API document (#1048). */
+  schema?: { request?: string; response?: string };
   handler: Handler;
+}
+
+/** Machine-readable description of a registered route, consumed by scripts/generate-api-schema. */
+export interface RouteDescriptor {
+  method: string;
+  path: string;
+  admin: boolean;
+  deprecated: boolean;
+  deprecation: DeprecationMeta | null;
+  requestSchema: string | null;
+  responseSchema: string | null;
+}
+
+/** Derive the public route table from the live route registry (#1048). */
+export function describeRoutes(routes: Route[]): RouteDescriptor[] {
+  return routes.map((route) => ({
+    method: route.method,
+    path: route.pattern.source,
+    admin: route.admin === true,
+    deprecated: Boolean(route.deprecation),
+    deprecation: route.deprecation ?? null,
+    requestSchema: route.schema?.request ?? null,
+    responseSchema: route.schema?.response ?? null,
+  }));
 }
 
 const STELLAR_ACCOUNT = /^G[A-Z2-7]{55}$/;
 const CONTENT_HASH = /^(sha256:)?[a-f0-9]{64}$/i;
 const CERT_ID = /^[A-Za-z0-9_-]{1,128}$/;
-const MAX_BODY_BYTES = 64 * 1024;
 /** Requests with these methods are served during maintenance; everything else gets 503. */
 const MAINTENANCE_SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 /**
@@ -91,6 +116,36 @@ const REINDEX_SCOPES = new Set(["contentHashes", "verificationIds"]);
 const MAX_REINDEX_TARGETS = 500;
 const RATE_LIMIT_WINDOW_MS = config.rateLimits.windowMs;
 
+/**
+ * Public API contract versions (#1047).
+ *
+ * Clients negotiate the contract version with the `X-API-Version` header (or a
+ * `/api/v<major>` path prefix). When no version is supplied the server falls
+ * back to `DEFAULT_API_VERSION` and echoes the negotiated version in the
+ * `X-API-Version` response header. Unsupported versions receive a structured
+ * `UNSUPPORTED_API_VERSION` error listing the supported versions.
+ */
+const SUPPORTED_API_VERSIONS = ["1"] as const;
+const DEFAULT_API_VERSION = "1";
+const API_VERSION_HEADER = "x-api-version";
+const REQUEST_ID_HEADER = "x-request-id";
+const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
+
+/** Extracts a `/api/v<major>` prefix from a pathname, if present. */
+function apiVersionFromPath(pathname: string): { version: string; pathname: string } | undefined {
+  const match = /^\/api\/v([0-9]+)(\/.*)?$/.exec(pathname);
+  if (!match) return undefined;
+  return { version: match[1], pathname: `/api${match[2] ?? ""}` || "/api" };
+}
+
+/** Generates or accepts a safe, non-sensitive correlation identifier (#1049). */
+function resolveRequestId(req: IncomingMessage): string {
+  const header = req.headers[REQUEST_ID_HEADER];
+  const candidate = Array.isArray(header) ? header[0] : header;
+  if (candidate && REQUEST_ID_PATTERN.test(candidate)) return candidate;
+  return randomUUID();
+}
+
 type RateLimitTier = "anonymous" | "authenticated" | "trusted";
 type RateLimitRouteClass = "publicRead" | "publicWrite" | "privateRead" | "privateWrite";
 
@@ -102,6 +157,51 @@ const RATE_LIMITS: Record<RateLimitRouteClass, Record<RateLimitTier, number>> = 
 };
 
 class BadRequestError extends Error {}
+
+/** Raised when a request body exceeds the configured payload limit (#1052). */
+class PayloadTooLargeError extends Error {
+  constructor(readonly limitBytes: number, readonly receivedBytes: number) {
+    super("Payload too large");
+  }
+}
+
+/** Raised when an Idempotency-Key is reused with a different request body (#1051). */
+class IdempotencyKeyReusedError extends Error {}
+
+/** Default TTL for stored idempotency responses (24h). */
+const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+/** Upper bound on retained idempotency entries to keep memory bounded. */
+const IDEMPOTENCY_MAX_ENTRIES = 10_000;
+
+interface IdempotencyRecord {
+  bodyHash: string;
+  status: number;
+  body: string;
+  expiresAt: number;
+}
+
+/** In-memory idempotency store keyed by route + identity + Idempotency-Key (#1051). */
+const idempotencyStore = new Map<string, IdempotencyRecord>();
+
+function pruneIdempotencyStore(now: number): void {
+  for (const [key, record] of idempotencyStore) {
+    if (record.expiresAt <= now) idempotencyStore.delete(key);
+  }
+  while (idempotencyStore.size > IDEMPOTENCY_MAX_ENTRIES) {
+    const oldest = idempotencyStore.keys().next().value;
+    if (oldest === undefined) break;
+    idempotencyStore.delete(oldest);
+  }
+}
+
+function idempotencyKeyOf(req: IncomingMessage): string | undefined {
+  const header = req.headers["idempotency-key"];
+  const value = Array.isArray(header) ? header[0] : header;
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length > 255) throw new BadRequestError("Idempotency-Key must be at most 255 characters");
+  return trimmed;
+}
 
 function send(res: ServerResponse, status: number, body: unknown, deprecation?: DeprecationMeta): void {
   // Wrap the body in a `meta.deprecation` envelope when the route is deprecated.
@@ -124,18 +224,34 @@ function send(res: ServerResponse, status: number, body: unknown, deprecation?: 
   res.end(payload);
 }
 
+/** Wraps a logger so every record carries the request correlation identifier (#1049). */
+function requestLogger(log: Logger, requestId: string): Logger {
+  const withId = (fields?: Record<string, unknown>) => ({ requestId, ...(fields ?? {}) });
+  return {
+    debug: (message, fields) => log.debug(message, withId(fields)),
+    info: (message, fields) => log.info(message, withId(fields)),
+    warn: (message, fields) => log.warn(message, withId(fields)),
+    error: (message, fields) => log.error(message, withId(fields)),
+  } as Logger;
+}
+
 async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY_BYTES) throw new BadRequestError("Request body too large");
+    if (size > limit) throw new PayloadTooLargeError(limit, size);
     chunks.push(chunk as Buffer);
   }
-  if (size === 0) return {};
+  return Buffer.concat(chunks);
+}
+
+async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const raw = await readRawBody(req);
+  if (raw.length === 0) return {};
   let body: unknown;
   try {
-    body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    body = JSON.parse(raw.toString("utf8"));
   } catch {
     throw new BadRequestError("Request body must be valid JSON");
   }
@@ -251,10 +367,25 @@ function permissionState(userId: string, permission: string): { granted: boolean
   return { granted: request?.status === "approved", request };
 }
 
-export function createHttpServer({ security, health, queue, cleanup, verifications, maintenance, webhooks, rateLimiter, log, checksumScanner, batchValidation }: ServerDeps): Server {
-export function createHttpServer({ security, health, queue, cleanup, verifications, maintenance, webhooks, rateLimiter, softDelete, degradation, log }: ServerDeps): Server {
+export function createHttpServer({ security, health, queue, cleanup, verifications, maintenance, webhooks, rateLimiter, softDelete, degradation, log, checksumScanner, batchValidation }: ServerDeps): Server {
   const abuseDetector = new AbuseDetector(config.abuseDetection);
   const routes: Route[] = [
+    // --- API version discovery (#1047) ------------------------------------------
+    {
+      method: "GET",
+      pattern: /^\/api\/versions$/,
+      handler: async (_req, res) => {
+        send(res, 200, {
+          supported: [...SUPPORTED_API_VERSIONS],
+          default: DEFAULT_API_VERSION,
+          negotiation: {
+            header: "X-API-Version",
+            pathPrefix: "/api/v<major>",
+            fallback: `Requests without a version use the default version (${DEFAULT_API_VERSION}).`,
+          },
+        });
+      },
+    },
     { method: "GET", pattern: /^\/admin\/risk\/(?<creator>[^/]+)$/, admin: true,
       handler: async (_req, res, { creator }) => {
         if (!STELLAR_ACCOUNT.test(creator)) return send(res, 400, { error: "Invalid creator" });
@@ -928,12 +1059,44 @@ export function createHttpServer({ security, health, queue, cleanup, verificatio
     },
   ];
 
+  // Expose the route table so schema generation can be validated against the implementation (#1048).
+  (createHttpServer as unknown as { describeRoutes?: () => RouteDescriptor[] }).describeRoutes = () => describeRoutes(routes);
+
   return createServer((req, res) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
+    const requestId = resolveRequestId(req);
+    const reqLog = requestLogger(log, requestId);
+    res.setHeader(REQUEST_ID_HEADER, requestId);
+
+    const rawUrl = new URL(req.url ?? "/", "http://localhost");
+    const pathVersion = apiVersionFromPath(rawUrl.pathname);
+    const url = pathVersion ? new URL(`${pathVersion.pathname}${rawUrl.search}`, "http://localhost") : rawUrl;
     const started = performance.now();
 
+    // --- API version negotiation (#1047) --------------------------------------
+    const headerValue = req.headers[API_VERSION_HEADER];
+    const requestedVersion = (Array.isArray(headerValue) ? headerValue[0] : headerValue)?.trim() || pathVersion?.version;
+    const negotiatedVersion = requestedVersion ?? DEFAULT_API_VERSION;
+    if (!(SUPPORTED_API_VERSIONS as readonly string[]).includes(negotiatedVersion)) {
+      res.setHeader(API_VERSION_HEADER, DEFAULT_API_VERSION);
+      reqLog.warn("unsupported API version requested", {
+        method: req.method,
+        path: url.pathname,
+        requestedVersion,
+      });
+      return send(res, 400, {
+        error: "Unsupported API version",
+        code: "UNSUPPORTED_API_VERSION",
+        requestedVersion,
+        supportedVersions: [...SUPPORTED_API_VERSIONS],
+        defaultVersion: DEFAULT_API_VERSION,
+        message: `API version "${requestedVersion}" is not supported. Supported versions: ${SUPPORTED_API_VERSIONS.join(", ")}. Omit X-API-Version to use the default (${DEFAULT_API_VERSION}).`,
+        requestId,
+      });
+    }
+    res.setHeader(API_VERSION_HEADER, negotiatedVersion);
+
     const route = routes.find((r) => r.method === req.method && r.pattern.test(url.pathname));
-    if (!route) return send(res, 404, { error: "Not found" });
+    if (!route) return send(res, 404, { error: "Not found", requestId });
 
     const params = { ...(route.pattern.exec(url.pathname)?.groups ?? {}) };
     // Route label for metrics: the pattern source, so cardinality stays bounded (#853).
@@ -968,12 +1131,13 @@ export function createHttpServer({ security, health, queue, cleanup, verificatio
         try {
           decision = await rateLimiter.consume(identity, routeLabel, limit, RATE_LIMIT_WINDOW_MS);
         } catch (err) {
-          log.error("rate limit check failed; request rejected", { method, route: routeLabel, err });
+          reqLog.error("rate limit check failed; request rejected", { method, route: routeLabel, err });
           res.setHeader("retry-after", "1");
           return send(res, 503, {
             error: "Rate limiting is temporarily unavailable",
             code: "RATE_LIMIT_UNAVAILABLE",
             retryAfterSeconds: 1,
+            requestId,
           });
         }
 
@@ -989,6 +1153,7 @@ export function createHttpServer({ security, health, queue, cleanup, verificatio
             code: "RATE_LIMITED",
             message: `Rate limit exceeded. Retry in ${retryAfterSeconds} second${retryAfterSeconds === 1 ? "" : "s"}.`,
             retryAfterSeconds,
+            requestId,
             rateLimit: {
               limit: decision.limit,
               remaining: 0,
@@ -1002,6 +1167,7 @@ export function createHttpServer({ security, health, queue, cleanup, verificatio
       if (route.admin && !isAdmin(req)) {
         return send(res, config.adminToken ? 401 : 403, {
           error: config.adminToken ? "Unauthorized" : "Admin API disabled; set ADMIN_TOKEN to enable it",
+          requestId,
         }, route.deprecation);
       }
 
@@ -1011,7 +1177,7 @@ export function createHttpServer({ security, health, queue, cleanup, verificatio
           const { message, endsAt } = maintenance.current();
           maintenanceRejected.inc({ method });
           res.setHeader("retry-after", String(maintenance.retryAfterSeconds(config.maintenance.retryAfterSeconds)));
-          return send(res, 503, { error: "Service is under maintenance", code: "MAINTENANCE", message, endsAt });
+          return send(res, 503, { error: "Service is under maintenance", code: "MAINTENANCE", message, endsAt, requestId });
         }
       }
 
@@ -1024,7 +1190,7 @@ export function createHttpServer({ security, health, queue, cleanup, verificatio
           target: lookupTarget,
         });
         for (const pattern of abuse.alerted) {
-          log.warn("public lookup abuse pattern detected", {
+          reqLog.warn("public lookup abuse pattern detected", {
             pattern,
             tier: rateTier,
             routeClass: "publicRead",
@@ -1041,6 +1207,7 @@ export function createHttpServer({ security, health, queue, cleanup, verificatio
             code: "RATE_LIMITED",
             message: `Rate limit exceeded. Retry in ${retryAfterSeconds} second${retryAfterSeconds === 1 ? "" : "s"}.`,
             retryAfterSeconds,
+            requestId,
             rateLimit: {
               limit: RATE_LIMITS.publicRead[rateTier],
               remaining: 0,
@@ -1051,29 +1218,109 @@ export function createHttpServer({ security, health, queue, cleanup, verificatio
         }
       }
 
+      // --- Idempotency for write requests (#1051) ---------------------------
+      const isWrite = method === "POST" || method === "PUT" || method === "PATCH";
+      if (isWrite && !route.admin) {
+        const key = idempotencyKeyOf(req);
+        if (key) {
+          const now = Date.now();
+          pruneIdempotencyStore(now);
+          const { identity } = rateLimitIdentity(req);
+          const storeKey = `${routeLabel}|${identity}|${key}`;
+          const raw = await readRawBody(req);
+          const bodyHash = createHash("sha256").update(raw).digest("hex");
+          const existing = idempotencyStore.get(storeKey);
+          if (existing && existing.expiresAt > now) {
+            if (existing.bodyHash !== bodyHash) {
+              throw new IdempotencyKeyReusedError(
+                "Idempotency-Key was already used with a different request body",
+              );
+            }
+            res.setHeader("Idempotency-Replayed", "true");
+            res.writeHead(existing.status, {
+              "content-type": "application/json; charset=utf-8",
+              "cache-control": "no-store",
+            });
+            res.end(existing.body);
+            return;
+          }
+          // Replay the buffered body to the handler and capture the response.
+          const replay = Object.assign(
+            new (await import("node:stream")).PassThrough(),
+            { headers: req.headers, method: req.method, socket: req.socket, url: req.url },
+          );
+          replay.end(raw);
+          const originalWriteHead = res.writeHead.bind(res);
+          const originalEnd = res.end.bind(res);
+          let capturedStatus = 200;
+          const capturedChunks: Buffer[] = [];
+          res.writeHead = ((status: number, ...rest: unknown[]) => {
+            capturedStatus = status;
+            return (originalWriteHead as (...args: unknown[]) => ServerResponse)(status, ...rest);
+          }) as typeof res.writeHead;
+          res.end = ((chunk?: unknown, ...rest: unknown[]) => {
+            if (chunk !== undefined && chunk !== null) {
+              capturedChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+            }
+            idempotencyStore.set(storeKey, {
+              bodyHash,
+              status: capturedStatus,
+              body: Buffer.concat(capturedChunks).toString("utf8"),
+              expiresAt: Date.now() + IDEMPOTENCY_TTL_MS,
+            });
+            return (originalEnd as (...args: unknown[]) => ServerResponse)(chunk, ...rest);
+          }) as typeof res.end;
+          await route.handler(replay as unknown as IncomingMessage, res, params, url);
+          return;
+        }
+      }
+
       await route.handler(req, res, params, url);
     };
 
     void handle()
       .catch((err) => {
-        if (err instanceof BadRequestError) {
-          if (!res.headersSent) send(res, 400, { error: err.message });
+        if (err instanceof PayloadTooLargeError) {
+          if (!res.headersSent) {
+            res.setHeader("connection", "close");
+            send(res, 413, {
+              error: "Payload too large",
+              code: "PAYLOAD_TOO_LARGE",
+              limitBytes: err.limitBytes,
+              receivedBytes: err.receivedBytes,
+              remediation: `Reduce the request body to at most ${err.limitBytes} bytes; upload large media via the upload session endpoints.`,
+            });
+          }
           return;
         }
-        log.error("request failed", { method: req.method, path: url.pathname.startsWith("/api/evidence/download/") ? "/api/evidence/download/[redacted]" : url.pathname, err });
-        if (!res.headersSent) send(res, 500, { error: "Internal server error" });
+        if (err instanceof IdempotencyKeyReusedError) {
+          if (!res.headersSent) {
+            send(res, 422, {
+              error: err.message,
+              code: "IDEMPOTENCY_KEY_REUSED",
+              remediation: "Use a new Idempotency-Key for a different request body.",
+            });
+          }
+          return;
+        }
+        if (err instanceof BadRequestError) {
+          if (!res.headersSent) send(res, 400, { error: err.message, requestId });
+          return;
+        }
+        reqLog.error("request failed", { method: req.method, path: url.pathname.startsWith("/api/evidence/download/") ? "/api/evidence/download/[redacted]" : url.pathname, err });
+        if (!res.headersSent) send(res, 500, { error: "Internal server error", requestId });
       })
       .finally(() => {
         const durationMs = performance.now() - started;
         requestDuration.observe({ method: req.method ?? "unknown", route: routeLabel, status: String(res.statusCode) }, durationMs / 1000);
         if (durationMs >= REQUEST_TIMEOUT_MS) {
           requestTimeouts.inc({ method: req.method ?? "unknown", route: routeLabel });
-          log.warn("request exceeded timeout threshold", { method: req.method, path: url.pathname, durationMs: Math.round(durationMs) });
+          reqLog.warn("request exceeded timeout threshold", { method: req.method, path: url.pathname, durationMs: Math.round(durationMs) });
         } else if (durationMs >= SLOW_REQUEST_MS) {
           slowResponses.inc({ method: req.method ?? "unknown", route: routeLabel });
         }
         if (!url.pathname.startsWith("/health") && url.pathname !== "/metrics") {
-          log.debug("request", {
+          reqLog.debug("request", {
             method: req.method,
             path: url.pathname,
             status: res.statusCode,

@@ -3192,6 +3192,85 @@ mod tests {
         let err = client.try_get_group_members(&999u64).unwrap_err().unwrap();
         assert_eq!(err, Error::GroupNotFound);
     }
+
+    // -----------------------------------------------------------------------
+    // #1060 – Canonical manifest serialization / hashing
+    //
+    // These tests pin the deterministic hashing behaviour used for manifest
+    // provenance.  The canonical form is defined as:
+    //   * UTF-8 character encoding for all textual fields.
+    //   * Fields serialized in a fixed, schema-defined order.
+    //   * No insignificant whitespace; no Unicode normalization applied
+    //     (inputs are hashed byte-for-byte as supplied).
+    // Equivalent inputs must therefore produce identical digests.
+    // -----------------------------------------------------------------------
+
+    /// Compute the SHA-256 digest of a manifest payload, mirroring the
+    /// hashing performed by `verify_and_mint`.
+    fn manifest_digest(env: &Env, payload: &Bytes) -> BytesN<32> {
+        env.crypto().sha256(payload).into()
+    }
+
+    #[test]
+    fn test_canonical_manifest_hash_is_stable_for_equivalent_inputs() {
+        let env = Env::default();
+        // Two independently constructed byte buffers with identical content
+        // must hash to the same digest.
+        let a = Bytes::from_slice(&env, b"{\"name\":\"asset\",\"version\":1}");
+        let b = Bytes::from_slice(&env, b"{\"name\":\"asset\",\"version\":1}");
+
+        let da = manifest_digest(&env, &a);
+        let db = manifest_digest(&env, &b);
+        assert_eq!(da, db);
+    }
+
+    #[test]
+    fn test_canonical_manifest_hash_matches_verify_and_mint() {
+        let (env, _admin, client) = setup();
+        let payload = Bytes::from_slice(&env, b"{\"name\":\"asset\",\"version\":1}");
+        let expected = manifest_digest(&env, &payload);
+        let owner = Address::generate(&env);
+
+        let result = client.verify_and_mint(&payload, &expected, &owner);
+        assert!(result.success);
+        assert_eq!(result.content_hash, expected);
+    }
+
+    #[test]
+    fn test_canonical_manifest_hash_is_order_sensitive() {
+        let env = Env::default();
+        // Field ordering is part of the canonical form: reordered fields
+        // must produce a different digest.
+        let a = Bytes::from_slice(&env, b"{\"name\":\"asset\",\"version\":1}");
+        let b = Bytes::from_slice(&env, b"{\"version\":1,\"name\":\"asset\"}");
+
+        assert_ne!(manifest_digest(&env, &a), manifest_digest(&env, &b));
+    }
+
+    #[test]
+    fn test_canonical_manifest_hash_is_whitespace_sensitive() {
+        let env = Env::default();
+        // Insignificant whitespace is not stripped; the canonical form must
+        // be produced by the caller before hashing.
+        let compact = Bytes::from_slice(&env, b"{\"name\":\"asset\"}");
+        let spaced = Bytes::from_slice(&env, b"{ \"name\": \"asset\" }");
+
+        assert_ne!(
+            manifest_digest(&env, &compact),
+            manifest_digest(&env, &spaced)
+        );
+    }
+
+    #[test]
+    fn test_canonical_manifest_hash_utf8_encoding() {
+        let env = Env::default();
+        // Textual fields are hashed as UTF-8 bytes; the same string encoded
+        // twice yields the same digest.
+        let a = Bytes::from_slice(&env, "caf\u{e9}".as_bytes());
+        let b = Bytes::from_slice(&env, "caf\u{e9}".as_bytes());
+
+        assert_eq!(manifest_digest(&env, &a), manifest_digest(&env, &b));
+    }
 }
 
 // #654 — integration tests covering multi-step workflows, storage mutations,

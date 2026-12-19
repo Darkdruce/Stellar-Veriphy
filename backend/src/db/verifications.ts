@@ -2,7 +2,7 @@ import type { Db, Filter } from "mongodb";
 import type { Config } from "../config.js";
 import { TtlCache } from "../lib/cache.js";
 import type { Logger } from "../lib/logger.js";
-import { Collections, type VerificationDoc, type VerificationStatus } from "./collections.js";
+import { Collections, type IdempotencyDoc, type VerificationDoc, type VerificationStatus } from "./collections.js";
 
 const MAX_PAGE_SIZE = 100;
 
@@ -24,12 +24,21 @@ const STATUS_PROJECTION = {
 /**
  * Every verification read goes through here so each query shape maps to exactly one index
  * in src/db/indexes.ts. Add a matching index (and doc entry) before adding a new query.
+ *
+ * Idempotency: write requests may carry an `Idempotency-Key` header. Records are stored in the
+ * `idempotencyKeys` collection, which has a unique index on `{ scope, key }` (see
+ * src/db/indexes.ts). A retried submission with the same key returns the original response
+ * instead of creating a duplicate verification document.
  */
 export class VerificationRepository {
   constructor(private readonly db: Db) {}
 
   private get col() {
     return this.db.collection<VerificationDoc>(Collections.verifications);
+  }
+
+  private get idempotencyCol() {
+    return this.db.collection<IdempotencyDoc>(Collections.idempotencyKeys);
   }
 
   /** Index: jobId_unique */
@@ -107,6 +116,61 @@ export class VerificationRepository {
   /** Convenience wrapper for status-only refreshes. */
   updateStatus(jobId: string, status: VerificationStatus, extra: { certId?: string; txHash?: string; error?: string; errorCode?: NonNullable<VerificationDoc["errorCode"]> } = {}) {
     return this.refresh(jobId, { status, ...extra });
+  }
+
+  /** Index: scope_key_unique — looks up a previously stored idempotent response. */
+  findIdempotencyRecord(scope: string, key: string) {
+    return this.idempotencyCol.findOne({ scope, key });
+  }
+
+  /**
+   * Index: scope_key_unique. Persists the response for an idempotency key. Uses an upsert so a
+   * concurrent retry that raced the first insert does not fail; the unique index guarantees only
+   * one record per (scope, key) exists.
+   */
+  async saveIdempotencyRecord(
+    scope: string,
+    key: string,
+    requestHash: string,
+    response: Record<string, unknown>,
+    ttlMs: number,
+  ) {
+    const now = new Date();
+    await this.idempotencyCol.updateOne(
+      { scope, key },
+      {
+        $setOnInsert: {
+          scope,
+          key,
+          requestHash,
+          response,
+          createdAt: now,
+          expiresAt: new Date(now.getTime() + ttlMs),
+        },
+      },
+      { upsert: true },
+    );
+  }
+
+  /**
+   * Creates a verification document idempotently. When an idempotency record already exists for
+   * (scope, key) it is returned instead of inserting a duplicate; otherwise the supplied `insert`
+   * callback creates the document and its response is persisted under the key.
+   */
+  async createVerificationIdempotent<T extends Record<string, unknown>>(opts: {
+    scope: string;
+    key: string;
+    requestHash: string;
+    ttlMs: number;
+    insert: () => Promise<T>;
+  }): Promise<{ response: T; replayed: boolean }> {
+    const existing = await this.findIdempotencyRecord(opts.scope, opts.key);
+    if (existing) {
+      return { response: existing.response as T, replayed: true };
+    }
+    const response = await opts.insert();
+    await this.saveIdempotencyRecord(opts.scope, opts.key, opts.requestHash, response, opts.ttlMs);
+    return { response, replayed: false };
   }
 }
 
