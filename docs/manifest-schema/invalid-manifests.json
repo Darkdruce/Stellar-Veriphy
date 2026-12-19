@@ -1,0 +1,177 @@
+[
+  {
+    "id": "missing-content-hash",
+    "description": "Required contentHash is missing.",
+    "version": "v1",
+    "manifest": {
+      "creator": "GAWA5L5BUHB7WVPWZPNYCR7O2OUL4FG4MP3M3J3QJAHGAL3DJFMHWJJF",
+      "timestamp": "2026-07-29T20:45:00Z"
+    },
+    "expectedErrors": [
+      {
+        "field": "contentHash",
+        "message": "Content hash is required."
+      }
+    ]
+  },
+  {
+    "id": "missing-creator",
+    "description": "Required creator is missing.",
+    "version": "v1",
+    "manifest": {
+      "contentHash": "a3f5c2e1b4d6789012345678901234567890abcdef1234567890abcdef123456",
+      "timestamp": "2026-07-29T20:45:00Z"
+    },
+    "expectedErrors": [
+      {
+        "field": "creator",
+        "message": "Creator public key is required."
+      }
+    ]
+  },
+  {
+    "id": "missing-timestamp",
+    "description": "Required timestamp is missing.",
+    "version": "v1",
+    "manifest": {
+      "contentHash": "a3f5c2e1b4d6789012345678901234567890abcdef1234567890abcdef123456",
+      "creator": "GAWA5L5BUHB7WVPWZPNYCR7O2OUL4FG4MP3M3J3QJAHGAL3DJFMHWJJF"
+    },
+    "expectedErrors": [
+      {
+        "field": "timestamp",
+        "message": "Timestamp is required."
+      }
+    ]
+  },
+  {
+    "id": "missing-v2-schema-version",
+    "description": "Required schemaVersion is missing from a v2 manifest.",
+    "version": "v2",
+    "manifest": {
+      "contentHash": "a3f5c2e1b4d6789012345678901234567890abcdef1234567890abcdef123456",
+      "creator": "GAWA5L5BUHB7WVPWZPNYCR7O2OUL4FG4MP3M3J3QJAHGAL3DJFMHWJJF",
+      "timestamp": "2026-07-29T20:45:00Z"
+    },
+    "expectedErrors": [
+      {
+        "field": "schemaVersion",
+        "message": "Schema version is required for v2 manifests."
+      }
+    ]
+  },
+  {
+    "id": "metadata-device-wrong-type",
+    "description": "metadata.device must be a string.",
+    "version": "v1",
+    "manifest": {
+      "contentHash": "a3f5c2e1b4d6789012345678901234567890abcdef1234567890abcdef123456",
+      "creator": "GAWA5L5BUHB7WVPWZPNYCR7O2OUL4FG4MP3M3J3QJAHGAL3DJFMHWJJF",
+      "timestamp": "2026-07-29T20:45:00Z",
+      "metadata": {
+        "device": 42
+      }
+    },
+    "expectedErrors": [
+      {
+        "field": "metadata.device",
+        "message": "Must be text."
+      }
+    ]
+  },
+  {
+    "id": "media-file-size-wrong-type",
+    "description": "media.fileSizeBytes must be an integer.",
+    "version": "v2",
+    "manifest": {
+      "schemaVersion": "2.0.0",
+      "contentHash": "a3f5c2e1b4d6789012345678901234567890abcdef1234567890abcdef123456",
+      "creator": "GAWA5L5BUHB7WVPWZPNYCR7O2OUL4FG4MP3M3J3QJAHGAL3DJFMHWJJF",
+      "timestamp": "2026-07-29T20:45:00Z",
+      "media": {
+        "fileSizeBytes": "1024"
+      }
+    },
+    "expectedErrors": [
+      {
+        "field": "media.fileSizeBytes",
+        "message": "File size must be a whole number of bytes from 1 to 104857600."
+      }
+    ]
+  },
+  {
+    "id": "unknown-top-level-field",
+    "description": "Top-level fields outside the selected schema are rejected.",
+    "version": "v1",
+    "manifest": {
+      "contentHash": "a3f5c2e1b4d6789012345678901234567890abcdef1234567890abcdef123456",
+      "creator": "GAWA5L5BUHB7WVPWZPNYCR7O2OUL4FG4MP3M3J3QJAHGAL3DJFMHWJJF",
+      "timestamp": "2026-07-29T20:45:00Z",
+      "owner": "example"
+    },
+    "expectedErrors": [
+      {
+        "field": "owner",
+        "message": "Unknown field \"owner\"."
+      }
+    ]
+  },
+  {
+    "id": "unknown-metadata-field",
+    "description": "Unknown metadata fields are rejected.",
+    "version": "v1",
+    "manifest": {
+      "contentHash": "a3f5c2e1b4d6789012345678901234567890abcdef1234567890abcdef123456",
+      "creator": "GAWA5L5BUHB7WVPWZPNYCR7O2OUL4FG4MP3M3J3QJAHGAL3DJFMHWJJF",
+      "timestamp": "2026-07-29T20:45:00Z",
+      "metadata": {
+        "gps": "1,2"
+      }
+    },
+    "expectedErrors": [
+      {
+        "field": "metadata.gps",
+        "message": "Unknown field \"gps\"."
+      }
+    ]
+  },
+  {
+    "id": "v1-unsupported-media-field",
+    "description": "The v1 schema does not support the v2 media field.",
+    "version": "v1",
+    "manifest": {
+      "contentHash": "a3f5c2e1b4d6789012345678901234567890abcdef1234567890abcdef123456",
+      "creator": "GAWA5L5BUHB7WVPWZPNYCR7O2OUL4FG4MP3M3J3QJAHGAL3DJFMHWJJF",
+      "timestamp": "2026-07-29T20:45:00Z",
+      "media": {
+        "fileType": "image/png"
+      }
+    },
+    "expectedErrors": [
+      {
+        "field": "media",
+        "message": "Unknown field \"media\"."
+      }
+    ]
+  },
+  {
+    "id": "unsupported-media-type",
+    "description": "media.fileType must use a supported MIME type.",
+    "version": "v2",
+    "manifest": {
+      "schemaVersion": "2.0.0",
+      "contentHash": "a3f5c2e1b4d6789012345678901234567890abcdef1234567890abcdef123456",
+      "creator": "GAWA5L5BUHB7WVPWZPNYCR7O2OUL4FG4MP3M3J3QJAHGAL3DJFMHWJJF",
+      "timestamp": "2026-07-29T20:45:00Z",
+      "media": {
+        "fileType": "application/pdf"
+      }
+    },
+    "expectedErrors": [
+      {
+        "field": "media.fileType",
+        "message": "Unsupported media type \"application/pdf\"."
+      }
+    ]
+  }
+]

@@ -6,80 +6,60 @@ The content manifest is the piece of JSON metadata attached to every asset submi
 
 ## 1. JSON Schema
 
-```json
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://stellarveriphy.dev/schemas/manifest/1.0.0.json",
-  "title": "StellarVeriphy Content Manifest",
-  "type": "object",
-  "required": ["schemaVersion", "contentHash", "creator", "timestamp"],
-  "additionalProperties": false,
-  "properties": {
-    "schemaVersion": {
-      "type": "string",
-      "description": "Semantic version of this manifest schema.",
-      "pattern": "^\\d+\\.\\d+\\.\\d+$",
-      "examples": ["1.0.0"]
-    },
-    "contentHash": {
-      "type": "string",
-      "description": "SHA-256 digest of the raw media file, prefixed with the algorithm name.",
-      "pattern": "^[a-fA-F0-9]{64}$",
-      "examples": ["9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"]
-    },
-    "creator": {
-      "type": "string",
-      "description": "Stellar public key (G...) of the account that created/uploaded the content.",
-      "pattern": "^G[A-Z2-7]{55}$"
-    },
-    "timestamp": {
-      "type": "string",
-      "description": "ISO 8601 UTC timestamp of when the manifest was generated.",
-      "format": "date-time"
-    },
-    "metadata": {
-      "type": "object",
-      "description": "Optional, freeform capture context. All fields are optional and may be extended by clients.",
-      "additionalProperties": true,
-      "properties": {
-        "device": {
-          "type": "string",
-          "description": "Capture device or software identifier.",
-          "examples": ["Camera Model X", "iPhone 15 Pro"]
-        },
-        "location": {
-          "type": "string",
-          "description": "Capture location as \"lat,long\" decimal degrees.",
-          "pattern": "^-?\\d{1,3}(\\.\\d+)?,-?\\d{1,3}(\\.\\d+)?$",
-          "examples": ["40.7128,-74.0060"]
-        },
-        "aiModel": {
-          "type": "string",
-          "description": "Name/version of the generative model used, or \"None\" for organic capture.",
-          "examples": ["None", "stable-diffusion-3.5"]
-        }
-      }
-    }
-  }
-}
-```
+The version-specific JSON Schema documents are authoritative:
+[`content-manifest.schema.v1.json`](manifest-schema/content-manifest.schema.v1.json)
+and
+[`content-manifest.schema.v2.json`](manifest-schema/content-manifest.schema.v2.json).
+They differ in which fields are required and which fields are supported; see
+the field reference below and the [schema release notes](manifest-schema/releases.md)
+for the version-by-version change history and upgrade paths.
 
 ## 2. Field Reference
 
-| Field | Type | Required | Description |
+| Field | Type | Requirement | Meaning |
 |---|---|---|---|
-| `schemaVersion` | string | yes | Semver of the manifest schema this document conforms to. See [Versioning](#4-schema-versioning). |
-| `contentHash` | string | yes | 64-character hex SHA-256 digest of the raw media bytes, without a `sha256:` prefix. Computed with [`buildManifestHash`](../packages/shared/utils/hash.ts) style hashing — hash the file, not the manifest, for this field. |
-| `creator` | string | yes | Stellar `G...` public key identifying the submitting account. Must pass StrKey validation. |
-| `timestamp` | string | yes | ISO 8601 UTC datetime the manifest was assembled (not necessarily when the media was captured). |
-| `metadata` | object | no | Freeform capture context. Unknown keys are permitted so clients can attach extra context without a schema bump. |
-| `metadata.device` | string | no | Human-readable capture device/software name. |
-| `metadata.location` | string | no | `"lat,long"` decimal-degree pair. |
-| `metadata.aiModel` | string | no | Generative model identifier, or the literal string `"None"` for non-AI content. |
+| `schemaVersion` | string | v1: optional; v2: required | If present, must be `1.0.0` in v1 or `2.0.0` in v2. |
+| `contentHash` | string | Required in v1 and v2 | 64-character hexadecimal SHA-256 digest of the media file, without a `sha256:` prefix. Hash the file, not the manifest. |
+| `creator` | string | Required in v1 and v2 | Stellar `G...` public key identifying the submitting account; must pass StrKey validation. |
+| `timestamp` | string | Required in v1 and v2 | ISO 8601 date-time with timezone for when the manifest was assembled, not necessarily when the media was captured. |
+| `metadata` | object | Optional in v1 and v2 | Capture context. If present, only `device`, `location`, and `aiModel` are supported. |
+| `metadata.device` | string | Optional when `metadata` is present | Human-readable capture device/software name; 1–256 characters. |
+| `metadata.location` | string | Optional when `metadata` is present | Location descriptor; 1–256 characters. |
+| `metadata.aiModel` | string | Optional when `metadata` is present | Generative model identifier or `"None"` for non-AI content; 1–256 characters. |
+| `media` | object | Unsupported in v1; optional in v2 | Media metadata. Its fields are independently optional when the object is present. |
+| `media.fileName` | string | Optional when v2 `media` is present | Original filename; 1–128 characters and must not contain a path. |
+| `media.fileType` | string | Optional when v2 `media` is present | One of `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `video/mp4`, `video/webm`, `audio/mpeg`, or `audio/wav`. |
+| `media.fileSizeBytes` | integer | Optional when v2 `media` is present | File size in bytes, from 1 through 104857600 (100 MB). |
+
+“Optional” means the field can be omitted; it does not become required just
+because its parent object is present. Unknown fields are rejected.
+
+### Conditional example: `schemaVersion`
+
+In v1, `schemaVersion` may be omitted. This minimal manifest is valid:
+
+```json
+{
+  "contentHash": "a3f5c2e1b4d6789012345678901234567890abcdef1234567890abcdef123456",
+  "creator": "GAWA5L5BUHB7WVPWZPNYCR7O2OUL4FG4MP3M3J3QJAHGAL3DJFMHWJJF",
+  "timestamp": "2026-07-29T20:45:00Z"
+}
+```
+
+In v2, the same fields require `schemaVersion: "2.0.0"`:
+
+```json
+{
+  "schemaVersion": "2.0.0",
+  "contentHash": "a3f5c2e1b4d6789012345678901234567890abcdef1234567890abcdef123456",
+  "creator": "GAWA5L5BUHB7WVPWZPNYCR7O2OUL4FG4MP3M3J3QJAHGAL3DJFMHWJJF",
+  "timestamp": "2026-07-29T20:45:00Z"
+}
+```
 
 ## 3. Validation Rules
 
-- **`contentHash`** must match `^[a-fA-F0-9]{64}$` (bare hex). Input that carries a `sha256:` prefix is normalised before validation, but the stored value is bare hex. Reject manifests where the recomputed hash of the submitted file doesn't match this field — that mismatch is exactly what the manifest is meant to prevent.
+- **`contentHash`** must match `^[a-fA-F0-9]{64}$` (bare hex). The strict schema validator rejects a `sha256:` prefix. Reject manifests where the recomputed hash of the submitted file doesn't match this field — that mismatch is exactly what the manifest is meant to prevent.
 - **`creator`** must be a valid Stellar ed25519 public key (StrKey `G...`, 56 characters). Validate with the Stellar SDK's `StrKey.isValidEd25519PublicKey()` rather than the regex alone, since the regex only checks shape, not checksum.
 - **`timestamp`** must be a valid ISO 8601 date-time and should not be in the future relative to server receipt time (allow small clock-skew tolerance, e.g. ±5 minutes).
 - **`metadata`** is optional and accepts only `device`, `location` and `aiModel`, each 1–256 characters (`additionalProperties: false` in the published v1 and v2 schemas). Adding a field needs a schema version bump.
@@ -89,7 +69,7 @@ The content manifest is the piece of JSON metadata attached to every asset submi
 
 ## 4. Schema Versioning
 
-- The schema is versioned independently of the app, using semver, and every manifest carries its own `schemaVersion`.
+- The schema is versioned independently of the app, using semver. A v1 manifest may omit `schemaVersion`; when present it must be `1.0.0`. A v2 manifest must include `schemaVersion: "2.0.0"`.
 - **Patch** (`1.0.x`): documentation/description fixes only, no wire-format change.
 - **Minor** (`1.x.0`): additive, backward-compatible changes — e.g. a new optional field under `metadata`. Old manifests remain valid; validators must not require the new field.
 - **Major** (`x.0.0`): breaking changes — a required field added/removed/renamed, or a type/pattern change to an existing field. Verifiers must support the manifest's declared `schemaVersion` explicitly; do not assume forward compatibility across major versions.
