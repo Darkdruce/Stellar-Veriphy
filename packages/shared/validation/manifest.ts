@@ -15,6 +15,49 @@ const METADATA_FIELDS = ["device", "location", "aiModel"] as const;
 const ISO_8601 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
+// Canonical manifest serialization rules (used for hashing and signing):
+// - Encoding: UTF-8, no BOM, no insignificant whitespace.
+// - Normalization: strings are NFC-normalized; timestamps are normalized to
+//   UTC ISO 8601 with millisecond precision (e.g. 2026-01-31T12:00:00.000Z).
+// - Ordering: object keys are emitted in a fixed order — top-level keys as
+//   contentHash, creator, timestamp, metadata; metadata keys as device,
+//   location, aiModel. Absent/empty metadata is omitted entirely.
+// - Escaping: standard JSON string escaping (JSON.stringify) with no
+//   additional escaping of non-ASCII characters.
+export const CANONICAL_MANIFEST_KEY_ORDER = ["contentHash", "creator", "timestamp", "metadata"] as const;
+export const CANONICAL_METADATA_KEY_ORDER = ["device", "location", "aiModel"] as const;
+
+function normalizeText(value: string): string {
+  return value.normalize("NFC");
+}
+
+// Produces the canonical JSON string for a manifest. Equivalent manifests
+// (differing only in key order, whitespace, or Unicode normalization form)
+// serialize to identical output, so hashes and signatures are stable.
+export function serializeCanonicalManifest(manifest: ContentManifest): string {
+  const ordered: Record<string, unknown> = {};
+  for (const key of CANONICAL_MANIFEST_KEY_ORDER) {
+    const value = (manifest as unknown as Record<string, unknown>)[key];
+    if (value === undefined) continue;
+    if (key === "metadata") {
+      if (!isPlainObject(value)) continue;
+      const meta = value as Record<string, unknown>;
+      const orderedMeta: Record<string, string> = {};
+      for (const metaKey of CANONICAL_METADATA_KEY_ORDER) {
+        const metaValue = meta[metaKey];
+        if (typeof metaValue === "string" && metaValue !== "") {
+          orderedMeta[metaKey] = normalizeText(metaValue);
+        }
+      }
+      if (Object.keys(orderedMeta).length > 0) ordered.metadata = orderedMeta;
+      continue;
+    }
+    ordered[key] = typeof value === "string" ? normalizeText(value) : value;
+  }
+  return JSON.stringify(ordered);
+}
+=======
+
 export interface ManifestValidationOptions {
   now?: Date;
   // Prefix for error field paths when the manifest is nested, e.g. "manifest".
@@ -136,7 +179,7 @@ export function validateManifest(
           errors.push({ field, message: "Must be text." });
           continue;
         }
-        const trimmed = value.trim();
+        const trimmed = normalizeText(value.trim());
         if (trimmed === "") continue;
         if (trimmed.length > MANIFEST_LIMITS.metadataFieldMaxLength) {
           errors.push({ field, message: `Must be at most ${MANIFEST_LIMITS.metadataFieldMaxLength} characters.` });
@@ -147,7 +190,12 @@ export function validateManifest(
         }
       }
       if (Object.keys(collected).length > 0) {
-        metadata = collected;
+        // Emit metadata keys in canonical order regardless of input order.
+        const ordered: Record<string, string> = {};
+        for (const metaKey of CANONICAL_METADATA_KEY_ORDER) {
+          if (collected[metaKey] !== undefined) ordered[metaKey] = collected[metaKey];
+        }
+        metadata = ordered;
       } else if (!errors.some((e) => e.field.startsWith(at("metadata")))) {
         errors.push({
           field: at("metadata"),
@@ -161,7 +209,11 @@ export function validateManifest(
   if (errors.length > 0) return { ok: false, errors };
 
   // Fixed key order keeps the canonical manifest (and its hash) stable.
-  const manifest: ContentManifest = { contentHash, creator, timestamp };
+  const manifest: ContentManifest = {
+    contentHash: normalizeText(contentHash),
+    creator: normalizeText(creator),
+    timestamp,
+  };
   if (metadata) manifest.metadata = metadata;
   return { ok: true, value: manifest };
 }

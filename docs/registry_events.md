@@ -169,4 +169,4 @@ app.listen(3000);
 
 ## Next step
 
-To complete this reference with exact topic fields, payload types, and JSON examples, the registry contract must emit events via `#[contractevent]` / `env.events().publish(...)` and include corresponding methods for removal (`remove_provider`, `remove_tee_hash`, etc.) if `TeeHashRemoved` / `ProviderRemoved` are required.
+To complete this reference with exact topic fields and payload types, the registry contract must emit events via `#[contractevent]` / `env.events().publish(...)` and include corresponding methods for removal (`remove_provider`, `remove_tee_hash`, etc.) if `TeeHashRemoved` / `ProviderRemoved` are required.

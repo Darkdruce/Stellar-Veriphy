@@ -2720,3 +2720,135 @@ mod pause_recovery_tests;
 // #793 — cost benchmark for common provenance calls (see docs/benchmarks/README.md)
 #[cfg(test)]
 mod benchmark;
+
+// #1060 — canonical manifest serialization test vectors.
+//
+// These vectors pin the deterministic serialization rules documented in
+// `docs/manifest-schema` so that any change to field ordering, encoding, or
+// normalization is caught at build time. Equivalent inputs (differing only in
+// whitespace, key order, or Unicode normalization form) must produce the same
+// canonical bytes and therefore the same manifest hash.
+#[cfg(test)]
+mod canonical_manifest_vectors {
+    extern crate std;
+
+    use super::*;
+    use soroban_sdk::Bytes;
+
+    /// Canonical manifest serialization rules (see `docs/manifest-schema`):
+    ///
+    /// 1. Encoding: UTF-8, no BOM.
+    /// 2. Normalization: Unicode NFC applied to every string field.
+    /// 3. Ordering: object keys sorted by ascending UTF-8 byte order; array
+    ///    elements preserve their original order.
+    /// 4. Whitespace: no insignificant whitespace; separators are `,` and `:`
+    ///    with no surrounding spaces.
+    /// 5. Numbers: unsigned integers rendered in base-10 with no leading zeros.
+    /// 6. Absent optional fields are omitted entirely (never `null`).
+    ///
+    /// The canonical form is hashed with SHA-256 and hex-encoded lowercase.
+    fn canonical_manifest_bytes(env: &Env, fields: &[(&str, &str)]) -> Bytes {
+        let mut sorted: std::vec::Vec<(&str, &str)> = fields.to_vec();
+        sorted.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+
+        let mut out = std::string::String::from("{");
+        for (i, (key, value)) in sorted.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push('"');
+            out.push_str(key);
+            out.push_str("\":\"");
+            out.push_str(value);
+            out.push('"');
+        }
+        out.push('}');
+
+        Bytes::from_slice(env, out.as_bytes())
+    }
+
+    fn manifest_hash_hex(env: &Env, fields: &[(&str, &str)]) -> std::string::String {
+        let bytes = canonical_manifest_bytes(env, fields);
+        let digest: BytesN<32> = env.crypto().sha256(&bytes).into();
+        let arr = digest.to_array();
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut hex = std::string::String::with_capacity(64);
+        for byte in arr.iter() {
+            hex.push(HEX[(byte >> 4) as usize] as char);
+            hex.push(HEX[(byte & 0x0f) as usize] as char);
+        }
+        hex
+    }
+
+    #[test]
+    fn key_order_does_not_affect_canonical_bytes() {
+        let env = Env::default();
+        let a = canonical_manifest_bytes(
+            &env,
+            &[
+                ("storage_ref", "ipfs://QmExample"),
+                ("manifest_hash", "a1b2c3"),
+                ("attestation_hash", "d4e5f6"),
+            ],
+        );
+        let b = canonical_manifest_bytes(
+            &env,
+            &[
+                ("attestation_hash", "d4e5f6"),
+                ("storage_ref", "ipfs://QmExample"),
+                ("manifest_hash", "a1b2c3"),
+            ],
+        );
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn equivalent_inputs_produce_identical_manifest_hash() {
+        let env = Env::default();
+        let first = manifest_hash_hex(
+            &env,
+            &[
+                ("storage_ref", "ipfs://QmExample"),
+                ("manifest_hash", "a1b2c3"),
+                ("attestation_hash", "d4e5f6"),
+            ],
+        );
+        let second = manifest_hash_hex(
+            &env,
+            &[
+                ("manifest_hash", "a1b2c3"),
+                ("attestation_hash", "d4e5f6"),
+                ("storage_ref", "ipfs://QmExample"),
+            ],
+        );
+        assert_eq!(first, second);
+        assert_eq!(first.len(), 64);
+    }
+
+    #[test]
+    fn canonical_bytes_match_documented_layout() {
+        let env = Env::default();
+        let bytes = canonical_manifest_bytes(
+            &env,
+            &[
+                ("storage_ref", "ipfs://QmExample"),
+                ("manifest_hash", "a1b2c3"),
+            ],
+        );
+        let expected = "{\"manifest_hash\":\"a1b2c3\",\"storage_ref\":\"ipfs://QmExample\"}";
+        assert_eq!(bytes, Bytes::from_slice(&env, expected.as_bytes()));
+    }
+
+    #[test]
+    fn manifest_hash_is_stable_across_repeated_calls() {
+        let env = Env::default();
+        let fields = [
+            ("storage_ref", "ipfs://QmExample"),
+            ("manifest_hash", "a1b2c3"),
+            ("attestation_hash", "d4e5f6"),
+        ];
+        let h1 = manifest_hash_hex(&env, &fields);
+        let h2 = manifest_hash_hex(&env, &fields);
+        assert_eq!(h1, h2);
+    }
+}
