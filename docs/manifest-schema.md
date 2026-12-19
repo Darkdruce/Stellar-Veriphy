@@ -138,3 +138,47 @@ AI-generated content example:
   }
 }
 ```
+
+## 6. Payload Size Limits
+
+Every request that carries a manifest is subject to hard size boundaries enforced by the API gateway before the body is parsed or validated. The values below mirror the runtime configuration (`config.http.maxBodyBytes`, `config.http.maxUploadBytes`, and `config.http.maxResponseBytes`); if the deployed configuration differs, the limits reported in the `413` response body are authoritative.
+
+| Payload | Limit | Config key | Notes |
+|---|---|---|---|
+| Manifest JSON request body | **1 MiB** (`1048576` bytes) | `config.http.maxBodyBytes` | Applies to the serialized manifest, including any `metadata` object. Manifests are normally a few hundred bytes; a body approaching this limit almost always indicates an accidental media blob or base64 payload embedded in `metadata`. |
+| Media upload | **100 MiB** (`104857600` bytes) | `config.http.maxUploadBytes` | Applies to the raw media file submitted alongside the manifest, per file. |
+| API response body | **10 MiB** (`10485760` bytes) | `config.http.maxResponseBytes` | Applies to responses returned to clients, including verification reports. Paginated endpoints keep individual responses well below this. |
+
+### 6.1 Oversized requests
+
+A request that exceeds `maxBodyBytes` or `maxUploadBytes` is rejected with HTTP **`413 Payload Too Large`** and a structured JSON body so clients can react programmatically rather than parsing prose:
+
+```json
+{
+  "error": {
+    "code": "PAYLOAD_TOO_LARGE",
+    "message": "Request body exceeds the maximum allowed size of 1048576 bytes.",
+    "limitBytes": 1048576,
+    "receivedBytes": 2097152,
+    "remediation": "Reduce the manifest to under 1 MiB. Do not embed media or base64 data in metadata; upload the media file separately, and use an upload session for files larger than 100 MiB."
+  }
+}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `error.code` | string | Always `"PAYLOAD_TOO_LARGE"` for size rejections. Branch on this value, not on the HTTP status text. |
+| `error.message` | string | Human-readable summary naming the limit that was exceeded. |
+| `error.limitBytes` | integer | The configured maximum for the payload that was rejected (`maxBodyBytes` or `maxUploadBytes`). |
+| `error.receivedBytes` | integer | The size observed by the gateway. May be a lower bound when the request was aborted mid-stream, in which case it is reported as the number of bytes read before rejection. |
+| `error.remediation` | string | Actionable next step for the caller. |
+
+Clients should treat `413` as non-retryable for the same payload: retrying an identical oversized request will fail identically. Instead, inspect `limitBytes` and `receivedBytes`, shrink the payload, and resubmit.
+
+### 6.2 Guidance for large media
+
+- **Keep manifests small.** The manifest is metadata only. Never inline media bytes, base64 blobs, or thumbnails into `metadata` — the `metadata` fields are capped at 256 characters each, and the whole manifest must stay under `maxBodyBytes`.
+- **Upload media separately.** Submit the manifest and the media file as distinct parts of the upload request so that a size rejection clearly identifies which payload was too large.
+- **Use upload sessions for large media.** Files approaching or exceeding `maxUploadBytes` should be sent through the chunked upload-session flow, which accepts media in bounded parts and reassembles it server-side. This avoids a single oversized request and allows resumable transfers on unreliable connections.
+- **Stream, don't buffer.** When generating responses or reading uploads, stream rather than buffering the entire payload in memory; responses that would exceed `maxResponseBytes` are truncated with an error rather than returned partially.
+- **Check limits before uploading.** Clients that know the size of a file up front should compare it against `maxUploadBytes` locally and choose the upload-session path before issuing a request, saving a round trip.
