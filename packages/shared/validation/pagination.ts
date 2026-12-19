@@ -9,6 +9,17 @@ export const PAGINATION_DEFAULTS = {
   maxPageSize: 100,
 };
 
+// Ordering guarantees for paginated collections (docs/api/pagination.md).
+// Results are ordered by the endpoint's declared sort key (with a stable
+// tie-breaker). Cursors encode an offset window, so they are not stable under
+// concurrent inserts or deletes: records may shift between pages while a
+// client traverses them.
+export const PAGINATION_ORDERING = {
+  sortKey: "endpoint-declared",
+  stableTieBreaker: true,
+  cursorStability: "offset-based; not stable under concurrent inserts or deletes",
+} as const;
+
 export interface PaginationParams {
   page: number;
   pageSize: number;
@@ -29,6 +40,38 @@ export interface PaginationMeta {
 export interface Page<T> {
   items: T[];
   pagination: PaginationMeta;
+}
+
+export interface PaginationContract {
+  parameters: Record<string, string>;
+  metadata: Record<string, string>;
+  ordering: typeof PAGINATION_ORDERING;
+  defaults: typeof PAGINATION_DEFAULTS;
+}
+
+// Machine-readable description of the pagination contract, used to generate
+// docs/api/pagination.md and the published OpenAPI schema.
+export function describePaginationContract(): PaginationContract {
+  return {
+    parameters: {
+      page: "1-based page number. Mutually exclusive with `cursor`.",
+      pageSize: `Number of items per page (1-${PAGINATION_DEFAULTS.maxPageSize}, default ${PAGINATION_DEFAULTS.pageSize}).`,
+      limit: "Alias for `pageSize`; ignored when `pageSize` is present.",
+      cursor: "Opaque cursor from `nextCursor`/`previousCursor`. Mutually exclusive with `page`.",
+    },
+    metadata: {
+      total: "Total number of records matching the query.",
+      page: "1-based index of the returned page.",
+      pageSize: "Number of items requested per page.",
+      totalPages: "Total number of pages (always at least 1).",
+      hasNextPage: "True when a subsequent page exists.",
+      hasPreviousPage: "True when a preceding page exists.",
+      nextCursor: "Cursor for the next page, or null on the last page.",
+      previousCursor: "Cursor for the previous page, or null on the first page.",
+    },
+    ordering: PAGINATION_ORDERING,
+    defaults: PAGINATION_DEFAULTS,
+  };
 }
 
 // Cursors are base64url-encoded offsets. They are opaque to clients so the
@@ -81,14 +124,14 @@ export function parsePaginationParams(
   const cursor = searchParams.get("cursor");
   const rawPage = parsePositiveInt(searchParams.get("page"));
   if (cursor) {
+    if (rawPage !== undefined) {
+      errors.push({ field: "page", message: "Send either page or cursor, not both." });
+    }
     const decoded = decodeCursor(cursor);
     if (decoded === null) {
       errors.push({ field: "cursor", message: "Cursor is not valid.", hint: "Use a nextCursor or previousCursor value from a previous response." });
     } else {
       offset = decoded;
-    }
-    if (rawPage !== undefined) {
-      errors.push({ field: "page", message: "Send either page or cursor, not both." });
     }
   } else if (rawPage === null || rawPage === 0) {
     errors.push({ field: "page", message: "Must be a whole number of 1 or more." });

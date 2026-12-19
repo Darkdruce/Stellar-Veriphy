@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import type { ServerResponse } from "node:http";
 import { config } from "../config.js";
 import { safeUrl } from "./url.js";
 import type { Logger } from "./logger.js";
@@ -297,4 +299,166 @@ export class ExternalApiClient {
       });
     }
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Payload size limits (#1052)                                                */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Raised when a request or response payload exceeds the documented size boundary.
+ * Carries both the configured limit and the observed size so callers can return an
+ * actionable 413 response (see docs/api/payload-limits.md).
+ */
+export class PayloadTooLargeError extends Error {
+  constructor(
+    readonly limitBytes: number,
+    readonly receivedBytes: number,
+    message = `Payload of ${receivedBytes} bytes exceeds the ${limitBytes} byte limit`,
+  ) {
+    super(message);
+    this.name = "PayloadTooLargeError";
+  }
+
+  get code(): string {
+    return "PAYLOAD_TOO_LARGE";
+  }
+}
+
+/**
+ * Writes the documented 413 envelope for an oversized request. The body always includes
+ * `limitBytes` and `receivedBytes` so integrators can see exactly how much to trim.
+ */
+export function sendPayloadTooLarge(
+  res: ServerResponse,
+  limitBytes: number,
+  receivedBytes: number,
+): void {
+  if (res.headersSent) {
+    res.end();
+    return;
+  }
+  const body = JSON.stringify({
+    error: {
+      code: "PAYLOAD_TOO_LARGE",
+      message: `Request payload exceeds the maximum allowed size of ${limitBytes} bytes. Reduce the payload and retry.`,
+      limitBytes,
+      receivedBytes,
+    },
+  });
+  res.statusCode = 413;
+  res.setHeader("content-type", "application/json; charset=utf-8");
+  res.setHeader("content-length", Buffer.byteLength(body).toString());
+  res.end(body);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Idempotency (#1051)                                                        */
+/* -------------------------------------------------------------------------- */
+
+/** Maximum accepted length of an `Idempotency-Key` header value. */
+export const MAX_IDEMPOTENCY_KEY_LENGTH = 255;
+
+/** Printable ASCII (0x21-0x7E); no whitespace or control characters. */
+const IDEMPOTENCY_KEY_PATTERN = /^[\x21-\x7E]{1,255}$/;
+
+/**
+ * Extracts and validates the `Idempotency-Key` header. Returns `undefined` when the header is
+ * absent, and throws when it is present but malformed so callers can answer with a 400.
+ */
+export function readIdempotencyKey(req: { headers: Record<string, string | string[] | undefined> }): string | undefined {
+  const raw = req.headers["idempotency-key"];
+  if (raw === undefined) return undefined;
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof value !== "string" || !IDEMPOTENCY_KEY_PATTERN.test(value)) {
+    throw new Error(
+      `Invalid Idempotency-Key header: must be 1-${MAX_IDEMPOTENCY_KEY_LENGTH} printable ASCII characters`,
+    );
+  }
+  return value;
+}
+
+/** Stable SHA-256 digest of a request body, used to detect key reuse with a different payload. */
+export function hashRequestBody(body: string | Buffer): string {
+  return createHash("sha256").update(body).digest("hex");
+}
+
+export interface IdempotencyRecord<T = unknown> {
+  /** Digest of the request body the original response was produced for. */
+  requestHash: string;
+  /** HTTP status of the original response. */
+  status: number;
+  /** Serialized response body of the original response. */
+  body: T;
+  /** Epoch ms when the record was stored. */
+  createdAt: number;
+}
+
+interface StoredRecord extends IdempotencyRecord {
+  expiresAt: number;
+}
+
+/**
+ * In-memory store of completed write responses keyed by `Idempotency-Key`. A duplicate submission
+ * with the same key and body replays the original response instead of creating a second record.
+ * Entries expire after their TTL and are swept lazily on access.
+ */
+export class IdempotencyStore {
+  private readonly records = new Map<string, StoredRecord>();
+
+  constructor(private readonly defaultTtlMs = 24 * 60 * 60 * 1000) {}
+
+  get<T = unknown>(key: string): IdempotencyRecord<T> | undefined {
+    const record = this.records.get(key);
+    if (!record) return undefined;
+    if (record.expiresAt <= Date.now()) {
+      this.records.delete(key);
+      return undefined;
+    }
+    return { requestHash: record.requestHash, status: record.status, body: record.body as T, createdAt: record.createdAt };
+  }
+
+  set(key: string, record: IdempotencyRecord, ttlMs = this.defaultTtlMs): void {
+    const now = Date.now();
+    this.records.set(key, { ...record, expiresAt: now + Math.max(0, ttlMs) });
+    this.sweep(now);
+  }
+
+  delete(key: string): void {
+    this.records.delete(key);
+  }
+
+  clear(): void {
+    this.records.clear();
+  }
+
+  private sweep(now: number): void {
+    for (const [key, record] of this.records) {
+      if (record.expiresAt <= now) this.records.delete(key);
+    }
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Response size guard (#1052)                                                */
+/* -------------------------------------------------------------------------- */
+
+/** Hard ceiling on serialized JSON responses, from config.http.maxResponseBytes. */
+export const MAX_RESPONSE_BYTES = config.http.maxResponseBytes;
+
+/**
+ * Serializes a JSON response while enforcing MAX_RESPONSE_BYTES. Oversized responses throw a
+ * PayloadTooLargeError rather than silently truncating into invalid JSON.
+ */
+export function serializeJsonResponse(payload: unknown, maxBytes = MAX_RESPONSE_BYTES): string {
+  const body = JSON.stringify(payload);
+  const bytes = Buffer.byteLength(body);
+  if (bytes > maxBytes) {
+    throw new PayloadTooLargeError(
+      maxBytes,
+      bytes,
+      `Response of ${bytes} bytes exceeds the maximum allowed size of ${maxBytes} bytes. Request a smaller page or narrower filter.`,
+    );
+  }
+  return body;
 }

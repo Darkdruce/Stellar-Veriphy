@@ -136,6 +136,12 @@ export const config = {
   http: {
     slowRequestMs: int("HTTP_SLOW_REQUEST_MS", 1_000),
     requestTimeoutMs: int("HTTP_REQUEST_TIMEOUT_MS", 30_000),
+    /** Maximum JSON request body size in bytes (default 64 KiB). */
+    maxBodyBytes: int("MAX_BODY_BYTES", 64 * 1024),
+    /** Maximum upload size in bytes (default 25 MiB). */
+    maxUploadBytes: int("MAX_UPLOAD_BYTES", 25 * 1024 * 1024),
+    /** Maximum serialized response payload size in bytes (default 1 MiB). */
+    maxResponseBytes: int("MAX_RESPONSE_BYTES", 1024 * 1024),
   },
 
   risk: {
@@ -284,6 +290,16 @@ if (config.abuseDetection.throttleMs < 0) {
 }
 if (config.abuseDetection.alertCooldownMs < 0) {
   throw new Error("Invalid ABUSE_DETECTION_ALERT_COOLDOWN_MS: expected a non-negative integer");
+}
+for (const [setting, value] of Object.entries({
+  MAX_BODY_BYTES: config.http.maxBodyBytes,
+  MAX_UPLOAD_BYTES: config.http.maxUploadBytes,
+  MAX_RESPONSE_BYTES: config.http.maxResponseBytes,
+})) {
+  if (value < 1) throw new Error(`Invalid ${setting}: expected a positive integer`);
+}
+if (config.http.maxBodyBytes > config.http.maxUploadBytes) {
+  throw new Error("Invalid MAX_BODY_BYTES: must be less than or equal to MAX_UPLOAD_BYTES");
 }
 if (config.capacityForecast.horizonDays < 1) {
   throw new Error("Invalid CAPACITY_FORECAST_HORIZON_DAYS: expected a positive integer");
